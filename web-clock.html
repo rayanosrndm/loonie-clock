@@ -43,6 +43,7 @@ p{margin:0}
 :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 [hidden]{display:none!important}
 .sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+#say{top:0} /* left after the page, it adds 1px of height and a needless scrollbar */
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .muted{color:var(--muted)}
 
@@ -121,6 +122,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 
 /* Lake: readouts */
 .lake{position:relative;padding-top:clamp(14px,3.4vh,36px);background:linear-gradient(to bottom,var(--l1),var(--l2) 75%);color:var(--ink)}
+/* Carries the water on behind the dock, so the sky never shows through the dock's see-through
+   top at the end of the page. It's a shadow because a shadow doesn't make the page taller, and
+   it starts 4px up behind the lake so no hairline can open between them. */
+.lake::after{content:"";position:absolute;z-index:-1;left:0;right:0;bottom:4px;height:240px;box-shadow:0 240px var(--l2);pointer-events:none}
 .lake::before{content:"";position:absolute;left:0;right:0;top:0;height:1.5px;background:linear-gradient(to right,transparent,rgba(255,255,255,.26) 15%,rgba(255,255,255,.26) 85%,transparent)}
 .strip{margin:0 calc(var(--pad) - var(--sp));overflow:hidden}
 .readouts{display:flex;flex-wrap:wrap;margin:-1px 0 0 -1px}

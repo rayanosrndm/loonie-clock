@@ -19,6 +19,7 @@
 @property --l1{syntax:"<color>";inherits:true;initial-value:#0b1c33}
 @property --l2{syntax:"<color>";inherits:true;initial-value:#061020}
 @property --trees{syntax:"<color>";inherits:true;initial-value:#040b17}
+@property --p{syntax:"<number>";inherits:true;initial-value:1}
 :root{
   --s1:#071226;--s2:#11264c;--s3:#25446f;--l1:#0b1c33;--l2:#061020;--trees:#040b17;
   --sky-ink:#f4f7ff;--sky-muted:#c3cfe6;--chip:rgba(4,10,28,.42);--chip-ink:#f4f7ff;--rim:rgba(120,145,190,.55);--cloud:rgba(150,170,200,.16);
@@ -79,7 +80,6 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .banner svg.i{width:18px;height:18px}
 .banners{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .banner[hidden]{display:none}
-.banner.open{background:var(--gold);color:var(--on-gold)}
 
 /* Stage: the sky part of the page, down to the waterline */
 .main{flex:1;display:flex;flex-direction:column}
@@ -266,12 +266,15 @@ details.more{margin-top:10px}
 details.more summary{display:flex;align-items:center;min-height:44px;color:var(--ink);font-weight:550;cursor:pointer}
 
 /* Timer and focus dials */
-.dial{position:relative;width:min(250px,66vw);aspect-ratio:1;margin:6px auto 18px}
-.dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-.dial circle{fill:none;stroke-width:6}
-.dial .track{stroke:var(--line)}
-.dial .prog{stroke:var(--gold);stroke-linecap:round;transition:stroke-dashoffset .35s linear}
-.dial .prog.brk{stroke:var(--muted)}
+.dial{--d:min(250px,66vw);position:relative;width:var(--d);aspect-ratio:1;margin:6px auto 18px}
+/* The ring is a sweep of color behind a fixed ring-shaped mask, with a round cap at each end, so only its tip
+   changes as time runs down. (An SVG dash cuts the curve again on every frame, and the whole edge shimmers.) */
+.ring{--t:calc(var(--d) * .05);--fill:var(--gold);position:absolute;inset:calc(2.5% - 1px);background:conic-gradient(var(--fill) calc(var(--p) * 1turn),var(--line) 0);transition:--p .35s linear;
+  -webkit-mask:radial-gradient(closest-side,transparent calc(100% - var(--t) - 1.5px),#000 calc(100% - var(--t) - .5px),#000 calc(100% - 1.5px),transparent calc(100% - .5px));
+  mask:radial-gradient(closest-side,transparent calc(100% - var(--t) - 1.5px),#000 calc(100% - var(--t) - .5px),#000 calc(100% - 1.5px),transparent calc(100% - .5px))}
+.ring::before,.ring::after{content:"";position:absolute;top:1px;left:calc(50% - var(--t) / 2);width:var(--t);height:var(--t);border-radius:50%;background:var(--fill);opacity:calc(var(--p) * 999)}
+.ring::after{transform:rotate(calc(var(--p) * 1turn));transform-origin:50% calc(var(--d) * .475)}
+.ring.brk{--fill:var(--muted)}
 .dial-in{position:absolute;inset:0;display:grid;place-content:center;gap:4px;text-align:center}
 .dial .big{font-size:clamp(2.6rem,10vw,3.4rem);font-weight:650;font-variation-settings:"wdth" 88;line-height:1;font-variant-numeric:tabular-nums}
 .dial .sub{color:var(--muted)}
@@ -402,7 +405,6 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
     </div>
     <div class="banners">
       <button class="banner" id="soundBanner" type="button"><i data-i="bell"></i>Tap anywhere to turn on sound for alarms and timers</button>
-      <button class="banner open" id="openBanner" type="button" hidden><i data-i="link"></i><span id="openLabel">Open</span></button>
     </div>
   </header>
 
@@ -491,7 +493,7 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
 
     <section class="pane" data-pane="timer" data-title="Timer" hidden>
       <div class="dial">
-        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle class="prog" id="timerProg" cx="60" cy="60" r="54"/></svg>
+        <div class="ring" id="timerProg" aria-hidden="true"></div>
         <div class="dial-in"><div class="big" id="timerBig">5:00</div><div class="sub" id="timerSub">Ready</div></div>
       </div>
       <div class="controls">
@@ -527,7 +529,7 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
 
     <section class="pane" data-pane="focus" data-title="Focus" hidden>
       <div class="dial">
-        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle class="prog" id="pomoProg" cx="60" cy="60" r="54"/></svg>
+        <div class="ring" id="pomoProg" aria-hidden="true"></div>
         <div class="dial-in"><div class="sub" id="pomoPhase">Focus</div><div class="big" id="pomoBig">25:00</div><div class="sub" id="pomoRound">Round 1 of 4</div></div>
       </div>
       <ol class="rounds" id="pomoDots" aria-hidden="true"></ol>
@@ -707,8 +709,14 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
         <label class="switch"><span>Hands-free listening<small>Say “Loonie” anytime, even with the clock in a background tab. He chirps when he hears you.</small></span><input type="checkbox" data-set="handsFree"></label>
         <label class="field">Wake word<input type="text" data-set="wakeWord" maxlength="20" autocomplete="off"></label>
         <p class="note" id="voiceNote"></p>
-        <p class="note">He can only listen while the clock is open somewhere, like a pinned tab or a spare tablet. To let him open pages and play music without a tap, allow pop-ups for this page in your browser's site settings.</p>
+        <p class="note">He can only listen while the clock is open somewhere, like a pinned tab or a spare tablet.</p>
         <button class="btn wide" type="button" data-open="help">See everything you can say</button>
+      </div>
+      <div class="group">
+        <h3>Opening pages</h3>
+        <p class="note" id="tabsNote" role="status" style="margin:0"></p>
+        <button class="btn wide" id="tabsBtn" type="button">Let him open new tabs</button>
+        <p class="note">For a page or song he doesn't know by name, he opens the top result from DuckDuckGo, a free search engine. Only the name you said is sent to it.</p>
       </div>
       <div class="group" id="linkSet">
         <h3>Music and links</h3>
@@ -720,7 +728,7 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
           <button class="btn wide" type="submit">Save link</button>
         </form>
         <p class="note" id="linkNote" role="status"></p>
-        <p class="note">YouTube and YouTube Music links play right on the clock, so Loonie can pause, skip and change the volume. That needs the clock opened from a web address; opened as a file, they open in a new tab. Spotify and other links open in a new tab.</p>
+        <p class="note">YouTube and YouTube Music links play right on the clock, so Loonie can pause, skip and change the volume. That needs the clock opened from a web address; opened as a file, they go to YouTube instead. For Spotify and other links, he takes you to the page.</p>
       </div>
       <div class="group">
         <h3>Sound</h3>
@@ -743,7 +751,7 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
       <p class="note" style="margin-top:0">Tap Speak and say a command. With hands-free listening on, start with his name: “<span class="helpWake">Loonie</span>, what time is it?” He chirps when he hears you. Say just his name and he answers “Yes?”. Voice works in Chrome, Edge and Safari, and needs the internet.</p>
       <div class="group" style="margin-top:12px">
         <h3>Pages and music</h3>
-        <ul class="say"><li>Open YouTube, open the Quran, open Gmail</li><li>Search for pixel art ideas</li><li>Search YouTube for lo-fi beats</li><li>Directions to the library</li><li>Play music, play my workout playlist</li><li>Play Blinding Lights on YouTube</li><li>Pause, resume, next song, go back</li><li>Louder, quieter, volume 40</li><li>What song is this?</li><li>Close the music</li></ul>
+        <ul class="say"><li>Bring me to YouTube, open the Quran, go to Gmail</li><li>Take me to any site, like Khan Academy</li><li>Go to YouTube and play Despacito</li><li>Search for pixel art ideas</li><li>Search YouTube for lo-fi beats</li><li>Show me pictures of loons</li><li>Directions to the library</li><li>Open the timer, close the timer panel</li><li>Play music, play my workout playlist</li><li>Play Blinding Lights on YouTube</li><li>Pause, resume, next song, go back</li><li>Louder, quieter, volume 40</li><li>What song is this?</li><li>Close the music</li></ul>
       </div>
       <div class="group">
         <h3>Daily reminders</h3>
@@ -855,11 +863,11 @@ const DEFAULTS = {
   show: {weather: true, prayer: true, countdown: true, todo: true, quote: true},
   place: {name: 'Brossard', region: 'Quebec, Canada', lat: 45.45008, lon: -73.46583},
   units: /-US$/i.test(navigator.language || '') ? 'f' : 'c', wxView: 'hours',
-  speak: true, handsFree: false, wakeWord: 'loonie', volume: 70, chatty: true,
+  speak: true, handsFree: false, wakeWord: 'loonie', volume: 70, chatty: true, tabs: '', trip: 0,
   todos: [], events: [], alarms: [],
   timer: {status: 'idle', dur: 0, end: 0, left: 0},
   pomo: {work: 25, short: 5, long: 15, rounds: 4, auto: true, phase: 'work', round: 1, status: 'idle', end: 0, left: 0, doneDate: '', done: 0},
-  buddy: {joke: 0, fact: 0, hello: '', night: '', seen: 0, missNote: '', day: ''},
+  buddy: {joke: 0, fact: 0, hello: '', night: '', seen: 0, missNote: '', day: '', tips: 0},
   notify: false,
   reminders: [{id: 'noon', time: '12:00', text: 'Brush your teeth, read some Quran, and get ready for tomorrow morning', on: true, last: ''}],
   links: [],
@@ -2426,11 +2434,11 @@ function renderChips(now) {
   const t = S.timer, p = S.pomo, na = nextAlarm(now);
   const ct = $('chipTimer'), cf = $('chipFocus'), ca = $('chipAlarm');
   ct.hidden = t.status === 'idle';
-  if (!ct.hidden) ct.lastElementChild.textContent = `${t.status === 'paused' ? 'Timer paused at' : 'Timer'} ${fmtDur(timerLeft())}`;
+  if (!ct.hidden) setOnce(ct.lastElementChild, `${t.status === 'paused' ? 'Timer paused at' : 'Timer'} ${fmtDur(timerLeft())}`);
   cf.hidden = p.status === 'idle';
-  if (!cf.hidden) cf.lastElementChild.textContent = `${PHASE[p.phase]} ${fmtDur(pomoLeft())}${p.status === 'paused' ? ', paused' : ''}`;
+  if (!cf.hidden) setOnce(cf.lastElementChild, `${PHASE[p.phase]} ${fmtDur(pomoLeft())}${p.status === 'paused' ? ', paused' : ''}`);
   ca.hidden = !na;
-  if (na) ca.lastElementChild.textContent = `Alarm ${fmtClock(na.d.getHours(), na.d.getMinutes())}${dayWord(na.d, now)}`;
+  if (na) setOnce(ca.lastElementChild, `Alarm ${fmtClock(na.d.getHours(), na.d.getMinutes())}${dayWord(na.d, now)}`);
   $('chips').hidden = ct.hidden && cf.hidden && ca.hidden;
 }
 
@@ -2630,11 +2638,8 @@ function renderVisibility() {
 }
 
 /* ---------- Panel rendering ---------- */
-const CIRC = 2 * Math.PI * 54;
-function setRing(el, frac) {
-  el.style.strokeDasharray = CIRC;
-  el.style.strokeDashoffset = CIRC * (1 - clamp(frac, 0, 1));
-}
+// How full a dial's ring is, from 0 to 1.
+const setRing = (el, frac) => el.style.setProperty('--p', clamp(frac, 0, 1));
 function inputDur() {
   const v = id => Math.max(0, parseInt($(id).value, 10) || 0);
   return (v('tH') * 3600 + v('tM') * 60 + v('tS')) * 1000;
@@ -2642,10 +2647,10 @@ function inputDur() {
 function renderTimer() {
   const t = S.timer, st = t.status;
   const left = st === 'idle' ? inputDur() : timerLeft();
-  $('timerBig').textContent = fmtDur(left);
-  $('timerSub').textContent = st === 'running' ? 'Running' : st === 'paused' ? 'Paused' : 'Ready';
+  setOnce($('timerBig'), fmtDur(left));
+  setOnce($('timerSub'), st === 'running' ? 'Running' : st === 'paused' ? 'Paused' : 'Ready');
   setRing($('timerProg'), st === 'idle' ? 1 : (t.dur ? left / t.dur : 0));
-  $('timerGo').textContent = st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : 'Start';
+  setOnce($('timerGo'), st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : 'Start');
   $('timerReset').disabled = st === 'idle';
   $('timerPlus').hidden = st === 'idle';
   $('timerSetup').hidden = st !== 'idle';
@@ -2655,12 +2660,12 @@ function renderPomo() {
   const p = S.pomo, rounds = Math.max(1, +p.rounds || 4);
   if (p.round > rounds) p.round = rounds;
   const left = pomoLeft();
-  $('pomoPhase').textContent = PHASE[p.phase];
-  $('pomoBig').textContent = fmtDur(left);
-  $('pomoRound').textContent = `Round ${p.round} of ${rounds}`;
+  setOnce($('pomoPhase'), PHASE[p.phase]);
+  setOnce($('pomoBig'), fmtDur(left));
+  setOnce($('pomoRound'), `Round ${p.round} of ${rounds}`);
   setRing($('pomoProg'), p.status === 'idle' ? 1 : left / phaseMs(p.phase));
   $('pomoProg').classList.toggle('brk', p.phase !== 'work');
-  $('pomoGo').textContent = p.status === 'running' ? 'Pause' : p.status === 'paused' ? 'Resume' : 'Start';
+  setOnce($('pomoGo'), p.status === 'running' ? 'Pause' : p.status === 'paused' ? 'Resume' : 'Start');
   let dots = '';
   for (let i = 1; i <= rounds; i++) {
     const cls = i < p.round || (i === p.round && p.phase !== 'work') ? 'on' : i === p.round ? 'now' : '';
@@ -2668,7 +2673,7 @@ function renderPomo() {
   }
   if (dots !== lastDots) { $('pomoDots').innerHTML = dots; lastDots = dots; }
   const n = p.doneDate === dateKey(new Date()) ? p.done : 0;
-  $('pomoToday').textContent = n ? `${plural(n, 'focus session')} done today` : 'No focus sessions done yet today';
+  setOnce($('pomoToday'), n ? `${plural(n, 'focus session')} done today` : 'No focus sessions done yet today');
 }
 function renderAlarms() {
   const now = new Date(), el = $('alarmList');
@@ -2721,6 +2726,7 @@ function syncSettings() {
     : 'Voice commands do not work in this browser. Open this page in Chrome, Edge or Safari to use them.';
   document.querySelectorAll('.helpWake').forEach(el => { el.textContent = cap(S.wakeWord); });
   $('geoBtn').hidden = !navigator.geolocation;
+  renderTabs();
   syncPrayerSettings();
   renderNotifyNote();
   renderMailStatus();
@@ -2921,7 +2927,10 @@ function normalize(s) {
   s = String(s || '').toLowerCase().replace(/[’‘]/g, "'");
   s = s.replace(/\ba\.\s?m\.?/g, 'am').replace(/\bp\.\s?m\.?/g, 'pm');
   s = s.replace(/\bto-do\b|\btodo\b/g, 'todo').replace(/\bto do list\b/g, 'todo list');
-  s = s.replace(/[^a-z0-9:'%\s]/g, ' ').replace(/\bo'?\s?clock\b/g, ' ').replace(/\s+/g, ' ').trim();
+  // The dot in "example.com" matters; the one at the end of a sentence doesn't.
+  s = s.replace(/([a-z0-9])\.(?=[a-z]{2})/g, '$1 dot ');
+  // Drop punctuation, but keep "1.5 hours" from turning into 5 hours.
+  s = s.replace(/(\d\.\d+)(?=\s*(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b)|[^a-z0-9:'%\s]/g, (_, n) => n || ' ').replace(/\bo'?\s?clock\b/g, ' ').replace(/\s+/g, ' ').trim();
   s = wordsToNumbers(s);
   s = s.replace(/\b(?:half an hour|half hour|a half hour)\b/g, '30 minutes')
     .replace(/\b(?:an hour and a half|1 hour and a half)\b/g, '90 minutes')
@@ -2989,7 +2998,7 @@ function fuzzy(q, items, get) {
   }
   return bs >= 0.34 ? best : null;
 }
-const cleanItem = s => s.replace(/^(?:the|my|a|an|some) /, '').trim();
+const cleanItem = s => s.replace(/^(?:the|my|a|an|some) /, '').replace(/ dot (?=[a-z]{2,}\b)/g, '.').trim();
 
 // Snow when the day's forecast says so, or when it stays below freezing all day.
 function precipWord(d, day) {
@@ -3101,7 +3110,7 @@ function readTodos() {
   return `You have ${plural(open.length, 'thing')} to do: ${joinAnd(shown)}${open.length > 6 ? ', and more' : ''}.`;
 }
 
-/* Returns the reply to say, '' for a silent success, or null when nothing matched. */
+/* Returns the reply to say, '' for a silent success, null when nothing matched, or false for a page he doesn't know. */
 function runCommand(raw) {
   let t = normalize(raw);
   if (!t) return null;
@@ -3115,6 +3124,7 @@ function runCommand(raw) {
       return /^(?:hey|hi|hello|yo)\b/.test(w[0]) ? `Hi${who(' ')}! What can I do for you?` : "That's me! What can I do for you?";
     }
   }
+  t = politely(t);
   const now = new Date();
   const has = re => re.test(t);
   let x;
@@ -3125,10 +3135,13 @@ function runCommand(raw) {
     stopRing();
     return k === 'alarm' ? 'Alarm off.' : 'Timer stopped.';
   }
+  // About to take you somewhere
+  if (trip && has(/^(?:no|don'?t|stop|cancel|wait|never ?mind|hold on|stay|go back)\b/)) { cancelTrip(); return "Okay, I'm staying here."; }
+  if (openPane && has(/^(?:close|hide|exit|leave|get rid of)(?: (?:it|this|that|(?:the |my |this )?(?:panel|menu|window|sheet|settings|help|timers?|focus|alarms?|reminders|list|todo list|countdowns?)(?: (?:panel|menu|window))?))?$/)) { closeSheet(); return 'Closed.'; }
   // Music, pages and searches
   if ((x = musicCommand(t, has)) !== null) return x;
   if (has(/^(stop|cancel|never ?mind|be quiet|quiet|shut up|silence)$/)) { try { speechSynthesis.cancel(); } catch (e) {} return ''; }
-  if ((x = pageCommand(t, has)) !== null) return x;
+  if ((x = pageCommand(t)) !== null) return x;
   // Daily reminders come before timers and the to-do list, which also hear "remind me".
   if ((x = reminderCommand(t, has, now)) !== null) return x;
 
@@ -3137,7 +3150,7 @@ function runCommand(raw) {
     return 'Here are some things you can say. For example: set a timer for 10 minutes, start focus, set an alarm for 7 AM, what’s the weather, or add milk to my to-do list.';
   }
   if (has(/\bgood ?morning\b|\bbriefing\b|\bbrief me\b|\bmy day\b/)) { setBedtime(false); return morningBrief(now); }
-  if (has(/\bgood ?night\b|\bgoing to (?:bed|sleep)\b/)) {
+  if (has(/\bgood ?night\b|\bgoing to (?:bed|sleep)\b|^go to (?:bed|sleep)$/)) {
     setBedtime(true);
     const na = nextAlarm(now);
     return `Good night${who(', ')}. ` + (na ? `Your alarm is set for ${fmtClock(na.d.getHours(), na.d.getMinutes())}${dayWord(na.d, now)}.` : 'No alarm is set.');
@@ -3324,13 +3337,13 @@ function runCommand(raw) {
   }
 
   if ((x = t.match(/^add (.+)$/))) { const item = addTodo(cleanItem(x[1])); return item ? `Added ${lcFirst(item.text)} to your to-do list.` : null; }
-  return null;
+  return nameOnly(t);
 }
 function handleCommand(raw, alts) {
   const cands = [raw].concat(alts || []).filter(Boolean);
   for (const c of cands) {
     let r = null;
-    try { r = runCommand(c); } catch (e) { r = 'Something went wrong with that command.'; }
+    try { r = runCommand(c); if (r === false) r = lookUpPage(c, cands); } catch (e) { r = 'Something went wrong with that command.'; }
     if (r !== null) {
       if (r === '') { hideBar(); return; }
       showBar(`“${c}”`, r);
@@ -3474,26 +3487,41 @@ function buildReply(raw) {
 }
 
 /* ---------- Opening pages for you ---------- */
+// A 1 at the end marks places you can also "play" or "put on", like Netflix.
 const SITES = [
-  [/^(?:youtube|you tube)$/, 'https://www.youtube.com', 'YouTube'],
-  [/^youtube music$/, 'https://music.youtube.com', 'YouTube Music'],
+  [/^(?:youtube|you tube)$/, 'https://www.youtube.com', 'YouTube', 1],
+  [/^youtube music$/, 'https://music.youtube.com', 'YouTube Music', 1],
   [/^(?:gmail|g mail|my email|my mail|email|my inbox|inbox)$/, 'https://mail.google.com', 'Gmail'],
   [/^(?:google calendar|calendar|my calendar)$/, 'https://calendar.google.com', 'Google Calendar'],
   [/^(?:google drive|drive|my drive)$/, 'https://drive.google.com', 'Google Drive'],
   [/^(?:google docs|docs)$/, 'https://docs.google.com', 'Google Docs'],
+  [/^(?:google )?sheets$/, 'https://sheets.google.com', 'Google Sheets'],
+  [/^(?:google )?slides$/, 'https://slides.google.com', 'Google Slides'],
+  [/^(?:google )?photos$/, 'https://photos.google.com', 'Google Photos'],
+  [/^google meet$/, 'https://meet.google.com', 'Google Meet'],
+  [/^google keep$/, 'https://keep.google.com', 'Google Keep'],
   [/^(?:google maps|maps)$/, 'https://www.google.com/maps', 'Google Maps'],
   [/^(?:google translate|translate)$/, 'https://translate.google.com', 'Google Translate'],
   [/^(?:google classroom|classroom)$/, 'https://classroom.google.com', 'Google Classroom'],
   [/^(?:google news|news)$/, 'https://news.google.com', 'Google News'],
   [/^google$/, 'https://www.google.com', 'Google'],
-  [/^spotify$/, 'https://open.spotify.com', 'Spotify'],
-  [/^netflix$/, 'https://www.netflix.com', 'Netflix'],
-  [/^twitch$/, 'https://www.twitch.tv', 'Twitch'],
-  [/^apple music$/, 'https://music.apple.com', 'Apple Music'],
-  [/^(?:soundcloud|sound cloud)$/, 'https://soundcloud.com', 'SoundCloud'],
+  [/^spotify$/, 'https://open.spotify.com', 'Spotify', 1],
+  [/^netflix$/, 'https://www.netflix.com', 'Netflix', 1],
+  [/^twitch$/, 'https://www.twitch.tv', 'Twitch', 1],
+  [/^disney(?: ?plus)?$/, 'https://www.disneyplus.com', 'Disney Plus', 1],
+  [/^(?:amazon )?prime(?: video)?$/, 'https://www.primevideo.com', 'Prime Video', 1],
+  [/^crunchy ?roll$/, 'https://www.crunchyroll.com', 'Crunchyroll', 1],
+  [/^apple music$/, 'https://music.apple.com', 'Apple Music', 1],
+  [/^(?:soundcloud|sound cloud)$/, 'https://soundcloud.com', 'SoundCloud', 1],
+  [/^roblox$/, 'https://www.roblox.com', 'Roblox', 1],
+  [/^chess$/, 'https://www.chess.com', 'Chess.com', 1],
+  [/^duo ?lingo$/, 'https://www.duolingo.com', 'Duolingo'],
+  [/^khan academy$/, 'https://www.khanacademy.org', 'Khan Academy'],
   [/^wikipedia$/, 'https://en.wikipedia.org', 'Wikipedia'],
-  [/^(?:the )?(?:quran|koran|coran|quran com)$/, 'https://quran.com', 'Quran.com'],
-  [/^(?:whatsapp|whats app)$/, 'https://web.whatsapp.com', 'WhatsApp'],
+  [/^(?:holy )?(?:quran|koran|coran)$/, 'https://quran.com', 'Quran.com'],
+  [/^what'?s ?app$/, 'https://web.whatsapp.com', 'WhatsApp'],
+  [/^(?:facebook )?messenger$/, 'https://www.facebook.com/messages', 'Messenger'],
+  [/^snap ?chat$/, 'https://www.snapchat.com', 'Snapchat'],
   [/^instagram$/, 'https://www.instagram.com', 'Instagram'],
   [/^(?:tiktok|tik tok)$/, 'https://www.tiktok.com', 'TikTok'],
   [/^reddit$/, 'https://www.reddit.com', 'Reddit'],
@@ -3502,11 +3530,19 @@ const SITES = [
   [/^discord$/, 'https://discord.com/app', 'Discord'],
   [/^(?:github|git hub)$/, 'https://github.com', 'GitHub'],
   [/^claude$/, 'https://claude.ai', 'Claude'],
-  [/^chat ?gpt$/, 'https://chatgpt.com', 'ChatGPT'],
+  [/^chat ?g ?p ?t$/, 'https://chatgpt.com', 'ChatGPT'],
+  [/^(?:google )?gemini$/, 'https://gemini.google.com', 'Gemini'],
   [/^amazon$/, 'https://www.amazon.ca', 'Amazon'],
+  [/^walmart$/, 'https://www.walmart.ca', 'Walmart'],
+  [/^best buy$/, 'https://www.bestbuy.ca', 'Best Buy'],
+  [/^costco$/, 'https://www.costco.ca', 'Costco'],
   [/^outlook$/, 'https://outlook.live.com', 'Outlook'],
+  [/^(?:microsoft )?teams$/, 'https://teams.microsoft.com', 'Microsoft Teams'],
+  [/^(?:microsoft )?(?:one|1) ?drive$/, 'https://onedrive.live.com', 'OneDrive'],
+  [/^canva$/, 'https://www.canva.com', 'Canva'],
   [/^(?:linkedin|linked in)$/, 'https://www.linkedin.com', 'LinkedIn'],
-  [/^pinterest$/, 'https://www.pinterest.com', 'Pinterest']
+  [/^pinterest$/, 'https://www.pinterest.com', 'Pinterest'],
+  [/^weather network$/, 'https://www.theweathernetwork.com', 'The Weather Network']
 ];
 const PANES = [[/^(?:the )?timers?$/, 'timer', 'the timer'], [/^(?:the )?(?:focus|pomodoro)(?: timer)?$/, 'focus', 'focus'],
   [/^(?:my |the )?(?:alarms?|reminders)$/, 'alarms', 'alarms and reminders'], [/^(?:my |the )?(?:todo(?: list)?|list|tasks)$/, 'todo', 'your to-do list'],
@@ -3515,68 +3551,201 @@ const ENGINES = {google: ['https://www.google.com/search?q=', 'Google'], youtube
   wikipedia: ['https://en.wikipedia.org/w/index.php?search=', 'Wikipedia'], maps: ['https://www.google.com/maps/search/', 'Google Maps'],
   amazon: ['https://www.amazon.ca/s?k=', 'Amazon'], spotify: ['https://open.spotify.com/search/', 'Spotify'], images: ['https://www.google.com/search?tbm=isch&q=', 'Google Images']};
 const linkKey = s => normalize(s).replace(/^(?:my|the|a|some)\s+/, '').replace(/\s+(?:playlist|play list|music|songs|page|website|site|link)$/, '').trim();
-function findLink(phrase) {
+function findLink(phrase, exact) {
   const p = linkKey(phrase);
   if (!p) return null;
   const all = S.links.map(l => ({l, k: linkKey(l.name)})).filter(x => x.k).sort((a, b) => b.k.length - a.k.length);
-  const hit = all.find(x => x.k === p) || all.find(x => new RegExp(`\\b${escRe(x.k)}\\b`).test(p));
+  const hit = all.find(x => x.k === p) || (!exact && all.find(x => new RegExp(`\\b${escRe(x.k)}\\b`).test(p)));
   return hit ? hit.l : null;
 }
-function siteFor(phrase) {
-  const p = normalize(phrase).replace(/\s+(?:website|site|page|app)$/, '');
-  for (const [re, url, label] of SITES) if (re.test(p)) return {url, label};
-  // "open example.com" arrives as "example com" or "example dot com".
-  const d = p.replace(/^www\s+/, '').match(/^([a-z0-9-]+(?: [a-z0-9-]+)?) (?:dot )?(com|ca|org|net|io|dev|app|ai|co|gg|tv|me|edu|gov|fr|uk|info|xyz)$/);
-  if (d) { const host = d[1].replace(/ /g, '') + '.' + d[2]; return {url: 'https://' + host, label: host}; }
-  return null;
+// "My Gmail" and "the Gmail page" are both Gmail.
+const siteKey = s => normalize(s).replace(/^(?:(?:the|my|our|your|that|this)\s+)+/, '').replace(/\s+(?:(?:web ?)?(?:site|page)|home ?page|app|panel|tab)$/, '');
+const DOMAINS = 'com|ca|org|net|io|dev|app|ai|co|gg|tv|me|edu|gov|fr|uk|us|eu|info|xyz|so|to|fm|it|be|ly|games|shop|site|online|store|news|club|wiki|quebec';
+function siteFor(phrase, playable) {
+  const full = normalize(phrase), k = siteKey(full);
+  for (const [re, url, label, plays] of SITES) if ((re.test(k) || re.test(full)) && (plays || !playable)) return {url, label};
+  if (playable) return null;
+  // "example.com" arrives as "example dot com". Without a dot, only one word and a plain ending count as an address.
+  const d = k.replace(/ dot /g, '.');
+  const host = new RegExp(`^(?:[a-z0-9-]+ ){0,3}(?:[a-z0-9-]+\\.)+(?:${DOMAINS})$`).test(d) ? d.replace(/ /g, '')
+    : /^[a-z0-9-]+ (?:com|ca|org|net|io|gg|edu|gov)$/.test(k) ? k.replace(' ', '.') : '';
+  return host ? {url: 'https://' + host, label: host.replace(/^www\./, '')} : null;
 }
-let pendingAct = null;
-// Opens a new tab. Without a tap, that needs pop-ups allowed for this page; otherwise he offers a button.
-function tryOpen(url, label) {
+// DuckDuckGo goes straight to its top result when a search starts with a backslash. kp=1 keeps adult results out.
+const topResult = q => 'https://duckduckgo.com/?kp=1&q=' + encodeURIComponent('\\' + q.replace(/ dot /g, '.'));
+
+/* He opens pages by himself, with nothing to tap. A new tab comes first, because then the clock stays and he keeps
+   listening. Browsers block new tabs that no tap asked for unless you allow pop-ups for this page; then he takes
+   this tab there, as soon as he's done talking, and he's back when you open the clock again. */
+let trip = null;
+function cancelTrip() { if (trip) clearInterval(trip.t); trip = null; }
+function openPage(url, label, say) {
+  cancelTrip();
+  // Right after a tap a new tab always works, so that says nothing about pop-ups being allowed.
+  const tapped = navigator.userActivation && navigator.userActivation.isActive;
   let w = null;
   try { w = window.open(url, '_blank'); } catch (e) {}
-  if (w) { try { w.opener = null; } catch (e) {} hideOpen(); return true; }
-  pendingAct = {url, label};
-  const b = $('openBanner');
-  $('openLabel').textContent = `Open ${label}`;
-  b.hidden = false;
-  clearTimeout(openT);
-  openT = setTimeout(hideOpen, 90000);
-  return false;
+  if (w) { try { w.opener = null; } catch (e) {} }
+  if (!w || !tapped) tabsWork(!!w);
+  if (!w && ringing) return `Say “stop” first, then I can take you to ${label}.`;
+  lvSet('happy', w ? 1400 : 3000);
+  const line = say || `Opening ${label}.`;
+  if (w) return line;
+  const hidden = document.visibilityState !== 'visible';
+  const text = hidden ? `Come back to my tab and I'll take you to ${label}. If you allow pop-ups for this page, I can open it from anywhere.` : line + awayNote();
+  trip = {url, text, at: Date.now(), most: Math.min(7000, 1500 + text.length * 80), t: setInterval(leave, 100)};
+  return text;
 }
-let openT = null;
-function hideOpen() { clearTimeout(openT); pendingAct = null; $('openBanner').hidden = true; }
-const BLOCKED = label => `Tap “Open” at the top to open ${label}. Allow pop-ups for this page and I can open things myself next time.`;
-function openPage(url, label) {
-  if (tryOpen(url, label)) { lvSet('happy', 1400); return `Opening ${label}.`; }
-  return BLOCKED(label);
+// "Stop!" or "wait!" while he's on his way out needs no wake word, and he hears it over his own voice.
+const STAY = /\b(?:stop|cancel|wait|never ?mind|hold on|stay|go back)\b/;
+function heardStay(said) {
+  if (!trip || document.visibilityState !== 'visible' || !STAY.test(normalize(said)) || STAY.test(normalize(trip.text))) return false;
+  cancelTrip();
+  try { speechSynthesis.cancel(); } catch (e) {}
+  showBar('', "Okay, I'm staying here.");
+  return true;
+}
+function leave() {
+  const p = trip, waited = Date.now() - p.at;
+  // Something rang, or you never came back to this tab: he stays.
+  if (ringing || waited > 60000) { cancelTrip(); return; }
+  if (document.visibilityState !== 'visible') return;
+  const talking = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  if (waited < 900 || (talking && waited < p.most)) return;
+  cancelTrip();
+  S.trip = Date.now(); saveNow();
+  location.assign(p.url);
+}
+// What can't ring while this tab is on another page, and how to get back when the Back button won't do it:
+// browsers skip a page that left on its own before you ever tapped it.
+function awayNote() {
+  const now = new Date(), na = nextAlarm(now);
+  const what = S.timer.status === 'running' ? 'timer' : S.pomo.status === 'running' ? 'focus timer'
+    : na && na.d - now < 12 * 3600000 ? `${fmtClock(na.d.getHours(), na.d.getMinutes())} alarm` : '';
+  const skipped = navigator.userActivation && !navigator.userActivation.hasBeenActive;
+  if (what) return ` Your ${what} can't ring until you ${skipped ? 'open my page again' : 'come back'}.`;
+  return skipped ? ' To come back, open my page again.' : '';
+}
+// Remembers whether new tabs work, so Settings can show how to allow them.
+let tabsT = null, tabsHow = '';
+function tabsWork(ok) {
+  const v = ok ? 'new' : 'here';
+  if (ok) tabsHow = '';
+  if (S.tabs !== v) { S.tabs = v; save(); }
+  renderTabs();
+}
+function renderTabs() {
+  $('tabsBtn').hidden = S.tabs === 'new';
+  $('tabsNote').textContent = tabsHow || (S.tabs === 'new' ? 'When you ask for a page, he opens it in a new tab. He stays here and keeps listening.'
+    : 'When you ask for a page, he takes you there by himself. If your browser blocks new tabs, he has to use this one, and then he can’t listen or ring until you open the clock again. Let him open new tabs and he stays here.');
+}
+// Browsers only offer to always allow pop-ups once they've blocked one, so he tries a tab when your tap has worn off.
+function tryTabs() {
+  clearInterval(tabsT);
+  const t0 = Date.now();
+  tabsHow = 'Wait 5 seconds without clicking. I’m trying to open a tab…';
+  renderTabs();
+  tabsT = setInterval(() => {
+    const ua = navigator.userActivation, wait = Date.now() - t0;
+    if (wait < 1000 || (ua ? ua.isActive : wait < 6000)) return;
+    clearInterval(tabsT);
+    let w = null;
+    try { w = window.open('about:blank', '_blank'); } catch (e) {}
+    if (w) { try { w.close(); } catch (e) {} }
+    tabsHow = `Your browser just blocked it. Click the small blocked window icon at the right end of the address bar, pick “Always allow pop-ups”, then Done. After that, say “${cap(S.wakeWord)}, open YouTube” to try it.`;
+    tabsWork(!!w);
+  }, 200);
+}
+// Back from a page that took over this tab: he says how he can stay here next time, twice at most.
+function tripTip() {
+  if (!S.trip) return false;
+  // Something is ringing, or he's already saying something, like "Your timer finished": the tip waits for next time.
+  if (ringing || !$('bubble').hidden || $('toast').classList.contains('show')) return true;
+  S.trip = 0; save();
+  if (S.tabs === 'new' || S.buddy.tips >= 2) return false;
+  S.buddy.tips++; save();
+  notify('Welcome back! I can stay here and keep listening while your pages open. In Settings, look for “Opening pages”.');
+  return true;
 }
 function searchFor(q, eng) {
+  eng = String(eng || 'google').replace(/^google maps$/, 'maps');
   const [base, name] = ENGINES[eng] || ENGINES.google;
-  q = q.trim();
+  q = q.replace(TAIL, '').trim();
   return openPage(base + encodeURIComponent(q), `${name} results for “${q}”`);
 }
-function pageCommand(t, has) {
+// The top video for a song he doesn't have a link for, so it starts by itself.
+const songOn = q => openPage(topResult(q + ' youtube watch'), `“${q}” on YouTube`);
+
+// "Can you please ..." says nothing about what to do.
+const LEAD = /^(?:(?:ok|okay|so|now|just|please|can you|could you|would you|will you|can we|i want you to|i need you to|i want to|i need to|i wanna|i would like to|i'd like to|let's|lets|let me) )+/;
+const TAIL = /(?: (?:for me|please|now|right now|real quick|quickly|thanks|thank you|(?:in|on) (?:a |the |my |this |another )?(?:new |other |google )?(?:tab|window|page|browser|chrome|computer|laptop|pc|screen)))+$/;
+// SURE words always mean a page. MAYBE words need a page he knows, because "show me the weather" is his own job.
+const WAY = '(?: (?:up|over|back|straight|right|directly))*';
+const SURE = `open(?: up)?|launch|visit|(?:bring|take|get|send) me${WAY} (?:to|on|onto)|bring${WAY} to|(?:go|head|navigate|jump|browse)${WAY} to|pull up|bring up`;
+const MAYBE = `go${WAY}(?: on| onto| into)?|(?:switch|change|get)${WAY} (?:to|on|onto)|put(?: me)? on|load(?: up)?|start(?: up)?|run|(?:show|give|bring|take|get)(?: me)?|see|watch|use|i want`;
+const GO = new RegExp(`^(?:(${SURE})|(?:${MAYBE})) (.+)$`);
+const ENGINE = '(youtube|wikipedia|google maps|google|amazon|spotify|maps|images)';
+// Words about the clock itself. "Bring up the weather" is for him, "open the weather network" is a page.
+const OWN = new Set(('the my your our me this that these it and of for in on off to at any next now today todays tomorrow tonight ' +
+  'weather forecast temperature rain snow time date day week clock face analog analogue digital seconds quote quotes joke jokes fact facts fun sky theme themes ' +
+  'color colors colour colours night dark light bright sunny sunset sunrise northern lights aurora bed bedtime sleep mode screen display full fullscreen ' +
+  'prayer prayers schedule hijri islamic focus pomodoro session break timer timers alarm alarms reminder reminders countdown countdowns event events todo task tasks list lists ' +
+  'song songs music track playlist volume hour hours minute minutes briefing morning').split(' '));
+const ownThing = k => k.split(' ').every(w => OWN.has(w) || /^\d+$/.test(w));
+/* Returns his reply, null when it isn't about a page, or false for a page he doesn't know by name.
+   With find on, he looks that one up on the web and opens the top result. */
+function pageCommand(t, find) {
+  t = t.replace(/^(bring|pull) (.+) up$/, '$1 up $2');
+  const m = t.match(GO);
+  if (!m) return searchCommand(t);
+  const sure = !!m[1], q = m[2].replace(TAIL, '').trim(), k = siteKey(q);
+  const pane = PANES.find(([re]) => re.test(k));
+  if (pane && (sure || pane[1] === 'settings')) { openSheet(pane[1]); return `Opening ${pane[2]}.`; }
+  if (!sure && (ownThing(k) || /^(?:e ?mails?|mail|inbox)$/.test(k))) return null;
+  const link = findLink(q, !sure);
+  if (link) return ytInfo(link.url) ? playLink(link.url, link.name) : openPage(link.url, link.name);
+  const site = siteFor(q);
+  if (site) return openPage(site.url, site.label);
+  // "Go to YouTube and play Despacito", "open Google and search for cats".
+  const two = q.match(/^(.+?) and (?:then )?(?:(play|put on|listen to|watch)|search(?: up)?(?: for)?|look up|look for|find|type(?: in)?|google)(?: me)? (.+)$/);
+  const at = two && siteKey(two[1]).replace(/^you tube$/, 'youtube');
+  if (two && two[2] && at === 'youtube') return songOn(two[3]);
+  if (two && new RegExp(`^${ENGINE}$`).test(at)) return searchFor(two[3], at);
+  const first = / and /.test(q) && siteFor(q.split(' and ')[0]);
+  if (first) return openPage(first.url, first.label);
+  // "Pull up directions to the library", "bring up pictures of loons".
+  const asked = /^(?:some |a few |the )?(?:pictures?|photos?|images?|pics?|directions|way) (?:of|to) /.test(q) ? searchCommand(q) : searchCommand(t);
+  if (asked) return asked;
+  // "Open a window" and "open the night sky" aren't pages.
+  if (!sure || !k || ownThing(k) || /^(?:an?|some) /.test(q)) return null;
+  return find ? openPage(topResult(q), `the top result for “${q.replace(/ dot /g, '.')}”`) : false;
+}
+function searchCommand(t) {
   let m;
-  if ((m = t.match(/^(?:(?:can|could|would) you |please )?(open|launch|go to|take me to|bring up|pull up)(?: up)? (.+?)(?: for me| please| now)?$/))) {
-    const verb = m[1], q = m[2].trim();
-    const pane = PANES.find(([re]) => re.test(q));
-    if (pane) { openSheet(pane[1]); return `Opening ${pane[2]}.`; }
-    const link = findLink(q);
-    if (link) return ytInfo(link.url) ? playLink(link.url, link.name) : openPage(link.url, link.name);
-    const site = siteFor(q);
-    if (site) return openPage(site.url, site.label);
-    // "Go to sleep" and the like belong to other commands.
-    return /^(?:open|launch)$/.test(verb) ? `I don't know a page called “${q}” yet. Save it in Settings under Music and links, then say “open ${q}”.` : null;
-  }
-  if ((m = t.match(/^(?:search|look up|google)(?: (?:on |in )?(youtube|wikipedia|google|amazon|spotify|maps|images))?(?: for)? (.+?)(?: on (youtube|wikipedia|google|amazon|spotify|maps|images))?$/))) {
+  if (/^google /.test(t) && (m = siteFor(t))) return openPage(m.url, m.label);
+  if ((m = t.match(/^(?:show me |find (?:me )?|get (?:me )?|search (?:for )?|look up )?(?:some |a few |the )?(?:pictures?|photos?|images?|pics?) of (.+)$/))) return searchFor(m[1], 'images');
+  if ((m = t.match(new RegExp(`^(?:search(?: up)?|look up|google)(?: (?:on |in )?${ENGINE})?(?: for)? (.+?)(?: on ${ENGINE})?$`)))) {
     const q = m[2].trim();
     if (/^(?:the )?(?:weather|time|date|forecast)$/.test(q)) return null;
-    return searchFor(q, m[3] || m[1] || 'google');
+    return searchFor(q, m[3] || m[1]);
   }
-  if ((m = t.match(/^(?:show me |find |get )?(?:directions|the way) to (.+)$|^how (?:do i|to) get to (.+)$|^(?:where is|show me) (.+?) on (?:the )?map$/))) return searchFor(m[1] || m[2] || m[3], 'maps');
+  if ((m = t.match(new RegExp(`^(?:find|look for)(?: me)? (.+?) on ${ENGINE}$`)))) return searchFor(m[1], m[2]);
+  if ((m = t.match(/^(?:show me |find |get )?(?:the )?(?:directions|way) to (.+)$|^how (?:do i|to) get to (.+)$|^(?:where is|show me) (.+?) on (?:the )?map$/))) return searchFor(m[1] || m[2] || m[3], 'maps');
   return null;
 }
+// Just a name: "Loonie, YouTube".
+function nameOnly(t) {
+  if (t.length < 3 || Date.now() < buildAsk) return null;
+  const link = findLink(t, true), site = !link && siteFor(t);
+  return link ? playLink(link.url, link.name) : site ? openPage(site.url, site.label) : null;
+}
+// What the microphone may also have heard can name a page he knows. If none does, he looks the first one up.
+function lookUpPage(heard, all) {
+  const plain = s => { const t = normalize(s), w = t.match(wakeRe()); return politely(w ? w[1].trim() : t); };
+  for (const c of all) { const r = pageCommand(plain(c)); if (r) return r; }
+  return pageCommand(plain(heard), true);
+}
+const politely = t => t.replace(LEAD, '').replace(/ please$/, '') || t;
 
 /* ---------- Music ---------- */
 const MUSIC = {player: null, api: null, on: false, playing: false, title: '', name: '', url: '', vol: 70, ducked: false};
@@ -3606,17 +3775,18 @@ function loadYT() {
   });
   return MUSIC.api;
 }
-// YouTube plays right on the clock, so he can pause and skip. Everything else opens in a new tab.
+// YouTube plays right on the clock, so he can pause and skip. For everything else he goes to the page.
 function playLink(url, name) {
   const yt = ytInfo(url);
   if (!yt || !canEmbed()) return openPage(url, name);
+  cancelTrip();
   MUSIC.name = name; MUSIC.url = url; MUSIC.title = '';
   MUSIC.on = true;
   renderMusic();
   loadYT().then(() => startYT(yt)).catch(() => {
     musicClose(true);
     const r = openPage(url, name);
-    showBar('', r);
+    showBar('', r); speak(r);
   });
   lvSet('dance', 2600);
   return `Playing ${name}.`;
@@ -3649,7 +3819,8 @@ function startYT(yt) {
         if (MUSIC.yt.list && ++MUSIC.errs <= 3) { try { e.target.nextVideo(); return; } catch (x) {} }
         const url = MUSIC.url, name = MUSIC.name;
         musicClose(true);
-        showBar('', tryOpen(url, name) ? `That one only plays on YouTube, so I opened ${name} there.` : BLOCKED(name));
+        const r = openPage(url, name, `That one only plays on YouTube, so I'm opening ${name} there.`);
+        showBar('', r); speak(r);
       }
     }
   });
@@ -3717,7 +3888,8 @@ function musicCommand(t, has) {
     return fm ? playLink(fm.url, fm.name) : 'Save a playlist first: in Settings, under Music and links, give it a name and paste its link. Then say “play music”.';
   };
   if (!MUSIC.on && has(/^play(?: something| anything)?$/)) return anyMusic();
-  const m = t.match(/^(?:(?:can|could|would) you |please )?(play|put on|start|blast|throw on|listen to)(?: me)? (.+?)(?: please| for me| now)?$/);
+  if (has(/^(?:open|bring up|pull up|go to|(?:take|bring) me to) (?:(?:my|some|the) )?(?:music|songs?|playlists?|tunes)$/)) return anyMusic();
+  const m = t.match(/^(play|put on|start|blast|throw on|listen to|watch)(?: me)? (.+?)(?: please| for me| now)?$/);
   if (!m || other) return null;
   const verb = m[1], q = m[2].trim();
   if (/^(?:something|anything)$/.test(q)) return anyMusic();
@@ -3727,15 +3899,19 @@ function musicCommand(t, has) {
   const link = findLink(what);
   if (link) return playLink(link.url, link.name);
   if (/^(?:(?:some|my|the|a) )?(?:music|songs?|tunes|playlists?|jams|beats|favou?rite (?:music|songs|playlist))$/.test(what)) return anyMusic();
-  // "Start" means music only for saved links: "start the oven" isn't a song.
-  if (verb === 'start') return null;
+  // "Put on Netflix" and "play Roblox" are places to go, not songs.
+  const site = !onSvc && siteFor(what, true);
+  if (site) return openPage(site.url, site.label);
+  // "Start" and "watch" mean music only for saved links or with a place to play: "start the oven" isn't a song.
+  if (/^(?:start|watch)$/.test(verb) && !onSvc) return null;
+  if (verb === 'put on' && ownThing(siteKey(what))) return null;
   const svc = onSvc ? onSvc[2] : '';
   const clean = what.replace(/^(?:the |some |a )?(?:song|songs|music|album|playlist) (?:called |named )?/, '').trim();
   if (!clean) return null;
   if (svc === 'spotify') return openPage('https://open.spotify.com/search/' + encodeURIComponent(clean), `Spotify results for “${clean}”`);
   if (svc === 'soundcloud') return openPage('https://soundcloud.com/search?q=' + encodeURIComponent(clean), `SoundCloud results for “${clean}”`);
   if (svc === 'youtube music') return openPage('https://music.youtube.com/search?q=' + encodeURIComponent(clean), `YouTube Music results for “${clean}”`);
-  return openPage('https://www.youtube.com/results?search_query=' + encodeURIComponent(clean), `YouTube results for “${clean}”`);
+  return songOn(clean);
 }
 
 /* ---------- Saved links ---------- */
@@ -3851,6 +4027,7 @@ function startHands() {
   r.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const res = e.results[i];
+      if (heardStay(res[0].transcript)) continue;
       const busy = ('speechSynthesis' in window && speechSynthesis.speaking) || Date.now() < lastSpoke + 700;
       if (!res.isFinal) {
         if (!busy && !ringing && wakeRe().test(normalize(res[0].transcript))) wakeHeard();
@@ -3862,12 +4039,11 @@ function startHands() {
       if (ringing && alts.some(a => /\b(stop|off|dismiss|enough|okay|ok|awake)\b/.test(normalize(a)))) { handleCommand('stop'); continue; }
       if (busy) continue;
       const wake = wakeRe();
-      let woke = false, cmd = '';
-      for (const a of alts) { const m = normalize(a).match(wake); if (m) { woke = true; cmd = m[1].trim(); break; } }
-      if (woke) {
+      const cmds = alts.map(a => normalize(a).match(wake)).filter(Boolean).map(m => m[1].trim()), cmd = cmds[0];
+      if (cmds.length) {
         if (Date.now() - ackAt > 2500) { chirp(); musicDuck(true); }
         ackAt = 0;
-        if (cmd) { armedUntil = 0; handleCommand(cmd); }
+        if (cmd) { armedUntil = 0; handleCommand(cmd, cmds.slice(1)); }
         else {
           armedUntil = Date.now() + 8000;
           lvSet('listen', 8000);
@@ -4009,7 +4185,7 @@ document.addEventListener('click', e => {
   const lg = e.target.closest('[data-link-go]');
   if (lg) {
     const l = S.links.find(v => v.id === lg.dataset.linkGo);
-    if (l) { const r = ytInfo(l.url) && canEmbed() ? playLink(l.url, l.name) : (tryOpen(l.url, l.name) ? '' : BLOCKED(l.name)); if (r) showBar('', r); }
+    if (l) showBar('', playLink(l.url, l.name));
     return;
   }
   const ld = e.target.closest('[data-link-del]');
@@ -4022,8 +4198,6 @@ document.addEventListener('click', e => {
     return;
   }
   if (e.target.closest('#musicClose')) { musicClose(true); return; }
-  // A page he couldn't open on his own: the tap opens it.
-  if (e.target.closest('#openBanner')) { const p = pendingAct; hideOpen(); if (p) tryOpen(p.url, p.label); return; }
   const pk = e.target.closest('[data-city]');
   if (pk) {
     const c = cityCache[+pk.dataset.city];
@@ -4209,6 +4383,7 @@ $('soundBanner').addEventListener('click', () => { getAudio(); updateSoundBanner
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (ringing) { stopRing(false); return; }
+    if (trip) { cancelTrip(); notify("Okay, I'm staying here."); return; }
     if (openPane) { closeSheet(); return; }
   }
   if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input, textarea, select')) {
@@ -4240,7 +4415,7 @@ document.addEventListener('visibilitychange', () => {
     const away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
     // First look of the day: his hello. Otherwise, back after a while: he missed you.
-    setTimeout(() => { if (!lvDayHello() && away >= 30 * 60000) { S.buddy.seen = Date.now(); save(); lvMissed(); } }, 700);
+    setTimeout(() => { if (!lvDayHello() && !tripTip() && away >= 30 * 60000) { S.buddy.seen = Date.now(); save(); lvMissed(); } }, 700);
     if (S.mail.url && Date.now() - S.mail.at > 60000) checkMail(false);
   } else {
     // Hands-free keeps listening in the background, so you can call him from any tab.
@@ -4261,7 +4436,10 @@ $('mailCopy').addEventListener('click', async () => {
 });
 $('mailCheck').addEventListener('click', () => checkMail(true));
 $('mailOff').addEventListener('click', () => setMailUrl(''));
-addEventListener('pagehide', saveNow);
+addEventListener('pagehide', () => { saveNow(); stopRec(); });
+// Some browsers keep the page as it was when you leave. Coming Back to it, he listens again.
+addEventListener('pageshow', e => { if (e.persisted) { recoverTimers(); resumeHands(); } });
+$('tabsBtn').addEventListener('click', tryTabs);
 if ('speechSynthesis' in window) try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; } catch (e) {}
 
 /* ---------- Start ---------- */
@@ -4295,7 +4473,7 @@ setTimeout(() => {
   if (document.visibilityState === 'visible' && lvDayHello()) return;
   const long = S.buddy.seen && Date.now() - S.buddy.seen >= 3 * 3600000;
   S.buddy.seen = Date.now(); save();
-  if (long) lvMissed();
+  if (!tripTip() && long) lvMissed();
 }, 1200);
 
 /* For tinkering from the browser console: webClock.say('set a timer for 5 minutes') */

@@ -31,7 +31,24 @@ self.addEventListener('install', e => e.waitUntil(newest().then(() => self.skipW
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('loonie-') && k !== SAVED && k !== LETTERS) await caches.delete(k);
   await self.clients.claim();
+  // Not waited for: a page can only open through here once this is done.
+  tellOpen().catch(() => {});
 })()));
+
+/* A clock that's already open may be an older one. It updates itself at a quiet moment, so it only gets a word. One from
+   before it could do that doesn't answer, and gets the new page from here. */
+async function tellOpen() {
+  const open = (await self.clients.matchAll({type: 'window'})).filter(c => [PAGE, HOME].includes(c.url.split(/[?#]/)[0]));
+  await Promise.all(open.map(async c => {
+    const knows = await new Promise(go => {
+      const m = new MessageChannel();
+      m.port1.onmessage = () => go(true);
+      setTimeout(go, 5000, false);
+      c.postMessage({look: true}, [m.port2]);
+    });
+    if (!knows) await c.navigate(c.url.split('#')[0]);
+  }));
+}
 
 self.addEventListener('fetch', e => {
   const q = e.request;

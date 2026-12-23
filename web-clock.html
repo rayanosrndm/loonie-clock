@@ -5,6 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#071226">
 <title>Loonie</title>
+<!-- When this version was made. A clock that's already open updates itself when it sees a later time here, so move this
+     forward with every upload. -->
+<meta name="loonie-build" content="2026-12-23T20:49Z">
+<script>
+// The page stays covered until the clock has its look, so an update never lights up a dark bedroom.
+document.documentElement.classList.add('wait');
+setTimeout(() => document.documentElement.classList.remove('wait'), 3000);
+// If a version can't even start, this small part still looks for the next one and opens it.
+setTimeout(function look() {
+  if (window.webClock || !/^http/.test(location.protocol)) return;
+  fetch('web-clock.html', {cache: 'no-cache'}).then(r => r.text()).then(t => {
+    const next = (t.match(/name="loonie-build" content="([^"]+)"/) || [])[1];
+    if (next > document.querySelector('meta[name="loonie-build"]').content) location.reload();
+  }).catch(() => {}).finally(() => setTimeout(look, 600000));
+}, 20000);
+</script>
 <link rel="icon" id="favicon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,6 +51,8 @@
   transition:--s1 1.6s ease,--s2 1.6s ease,--s3 1.6s ease,--l1 1.6s ease,--l2 1.6s ease,--trees 1.6s ease;
 }
 *{box-sizing:border-box;min-width:0}
+.wait body{visibility:hidden}
+.wait,.wait *{transition:none!important}
 html{-webkit-text-size-adjust:100%;background:var(--l2);scrollbar-color:rgba(238,244,251,.28) transparent}
 body{margin:0;color:var(--ink);font:16px/1.5 var(--font);font-optical-sizing:auto;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 ::selection{background:var(--gold);color:var(--on-gold)}
@@ -726,6 +744,11 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
         <p class="note">Your clock, alarms, timers, focus, prayer times, reminders and lists all keep working, and so does everything he knows by heart. Looking things up, new weather, email, music and web pages wait until the internet is back.</p>
       </div>
       <div class="group">
+        <h3>Updates</h3>
+        <p class="note" id="upNote" role="status" style="margin:0"></p>
+        <button class="btn wide" id="upBtn" type="button" hidden>Update now</button>
+      </div>
+      <div class="group">
         <h3>Questions</h3>
         <p class="note" style="margin:0">Ask him anything, like “Loonie, how far is the Moon?”. He knows sums, conversions, holidays and a few hundred answers by heart. The rest he reads up on Wikipedia, Wikidata and Wiktionary, which are free and need no account. Only your question is sent to them. When you ask about the time or weather somewhere else, only that place's name goes to Open-Meteo.</p>
       </div>
@@ -793,7 +816,7 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
       </div>
       <div class="group">
         <h3>Loonie</h3>
-        <ul class="say"><li>Tell me a joke</li><li>Tell me a fun fact</li><li>Who are you?</li><li>What are you wearing?</li><li>Do a dance</li><li>Sing a song</li><li>Did you miss me?</li></ul>
+        <ul class="say"><li>Tell me a joke</li><li>Tell me a fun fact</li><li>Who are you?</li><li>What are you wearing?</li><li>Do a dance</li><li>Sing a song</li><li>Did you miss me?</li><li>Update yourself</li></ul>
       </div>
       <div class="group">
         <h3>Prayer and email</h3>
@@ -910,6 +933,7 @@ const DEFAULTS = {
     adj: {fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0}, said: {date: '', list: []}},
   mail: {url: '', key: '', seen: [], ready: false, at: 0, told: ''},
   pc: {on: false, at: 0, list: [], gear: []},
+  up: {ran: '', mute: 0},
   weather: null
 };
 
@@ -936,6 +960,7 @@ function load() {
   if (!Array.isArray(out.pc.list)) out.pc.list = [];
   out.pc.list = out.pc.list.filter(a => Array.isArray(a) && typeof a[0] === 'string' && typeof a[1] === 'string');
   out.pc.gear = Array.isArray(out.pc.gear) ? out.pc.gear.filter(n => typeof n === 'string') : [];
+  out.up = Object.assign({}, DEFAULTS.up, s.up);
   // A clock opened before a default city existed saved "no city": use the default.
   if (!out.place) out.place = JSON.parse(JSON.stringify(DEFAULTS.place));
   // Clocks saved before Loonie used LED color themes and the wake word "clock".
@@ -2792,6 +2817,7 @@ function syncSettings() {
     ? `Your browser's speech service turns your voice into words over the internet. With hands-free on, say “${cap(S.wakeWord)}” before each command.`
     : 'Voice commands do not work in this browser. Open this page in Chrome, Edge or Safari to use them.';
   renderKept();
+  renderUp();
   renderEar();
   document.querySelectorAll('.helpWake').forEach(el => { el.textContent = cap(S.wakeWord); });
   $('geoBtn').hidden = !navigator.geolocation;
@@ -3301,6 +3327,7 @@ function runCommand(raw) {
   // About to take you somewhere
   if (trip && has(/^(?:no|don'?t|stop|cancel|wait|never ?mind|hold on|stay|go back)\b/)) { cancelTrip(); return "Okay, I'm staying here."; }
   if (openPane && has(/^(?:close|hide|exit|leave|get rid of)(?: (?:it|this|that|(?:the |my |this )?(?:panel|menu|window|sheet|settings|help|timers?|focus|alarms?|reminders|list|todo list|countdowns?)(?: (?:panel|menu|window))?))?$/)) { closeSheet(); return 'Closed.'; }
+  if ((x = upCommand(t)) !== null) return x;
   // Music, pages, questions and searches
   if ((x = followUp(t, asked)) !== null) return x;
   if (S.pc.on && (x = pcCommand(t, asked)) !== null) return x;
@@ -4784,10 +4811,12 @@ function netLost() { if (!NET.downAt) { NET.downAt = Date.now(); netCheck(); } }
 function netBack() {
   const was = NET.sure;
   NET.downAt = 0; NET.sure = false;
-  if (!was) return;
+  // It was only a hiccup, so he starts listening now if he was waiting for it.
+  if (!was) { if (EAR.wait) startHands(); return; }
   netShow();
   fetchWeather(false);
   if (S.mail.url) checkMail(false);
+  upLook();
 }
 function netShow() {
   renderChips(new Date()); renderWeather(); renderMailStatus();
@@ -4833,6 +4862,165 @@ function renderKept() {
   $('keptNote').textContent = !onWeb ? 'This clock is a file on your computer, so it opens with or without internet.'
     : KEPT.ok ? 'This clock is saved on this computer, so it opens even without internet. Use the same address as always.'
     : KEPT.busy ? 'Saving the clock on this computer…' : 'The clock isn’t saved on this computer yet. Open it once with internet and it saves itself.';
+}
+
+/* ---------- New versions ---------- */
+/* A clock that stays open for weeks would miss every new version. So now and then he looks for a newer page, and opens it
+   himself when that interrupts nothing. Timers, alarms and lists are saved, so they go on right after. */
+const BUILD = document.querySelector('meta[name="loonie-build"]').content;
+const UP = {next: '', at: 0, looked: 0, job: null, going: false, asked: 0, hold: 0, tries: 0, near: Date.now(), bar: 0, tell: false, from: null};
+// What he noted right before he updated, so he can pick up where he left off.
+try {
+  const n = JSON.parse(sessionStorage.getItem('loonie-up'));
+  sessionStorage.removeItem('loonie-up');
+  if (n && Date.now() - n.at < 3 * 60000) UP.from = n;
+} catch (e) {}
+const upDay = b => new Date(b).toLocaleDateString(LOCALE, {month: 'long', day: 'numeric', year: 'numeric'});
+// Is he saying something? A voice that got stuck doesn't count for long.
+const upTalking = () => Date.now() < lastSpoke + (saying || ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending)) ? 120000 : 0);
+// Chrome and Edge leave the sound you turned on with a tap on when a page refreshes itself. Others want a new tap first,
+// and an alarm can't wait for that.
+const upLoud = () => (!S.up.mute && !!navigator.userAgentData && navigator.userAgentData.brands.some(x => x.brand === 'Chromium')) || !actx || actx.state !== 'running';
+// The copy sw.js keeps on this computer, when the clock opens through it.
+const upAt = onWeb ? new URL('web-clock.html', location.href).href : '';
+const upCopy = async () => navigator.serviceWorker && navigator.serviceWorker.controller ? caches.open('loonie-page-1') : null;
+// The site only sends the page again when it changed, so looking costs next to nothing.
+function upLook() {
+  if (!onWeb || offline()) return Promise.resolve();
+  return UP.job = UP.job || (async () => {
+    try {
+      const r = await fetch(upAt, {cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(30000)});
+      const copy = r.clone(), page = await r.text(), b = (page.slice(0, 4000).match(/<meta name="loonie-build" content="(\d{4}-\d\d-\d\dT\d\d:\d\dZ)">/) || [])[1];
+      // Only a whole page with a date counts, not an error or some Wi-Fi's sign-in page.
+      if (r.ok && b && /<\/html>\s*$/.test(page)) {
+        UP.looked = Date.now();
+        if (b > BUILD && b > UP.next) {
+          // Saved on this computer first, so it opens even if the internet goes right then.
+          try { const c = await upCopy(); if (c) await c.put(upAt, copy); } catch (e) {}
+          UP.next = b; UP.at = UP.at || Date.now();
+        }
+      }
+    } catch (e) {}
+    UP.job = null;
+    renderUp();
+  })();
+}
+// In the middle of something with you: he's talking or listening, looking something up, waiting for your answer, or writing
+// down what you say.
+const upChat = t => recMode === 'ptt' || t < armedUntil || t < lastSpoke + 3000 || upTalking() || ASK.busy
+  || t < Math.max(ASK.offer, asking.till, buildAsk, pendingSay ? pendingSay.until : 0) || (PC.typing && t - PC.typing < 90000);
+// Is there anything an update would cut off or lose right now?
+function upBusy(now) {
+  const t = now.getTime(), still = t - Math.max(S.buddy.seen, UP.near), na = nextAlarm(now);
+  UP.bar = !$('bubble').hidden || $('toast').classList.contains('show') ? UP.bar || t : 0;
+  // Something rings or plays, you're talking with him, or he's on his way to a page.
+  if (ringing || trip || MUSIC.playing || upChat(t)) return true;
+  // There's something to read. A "Yes?" that nobody answered doesn't count for long.
+  if (UP.bar && t - UP.bar < 2 * 60000) return true;
+  // It would leave full screen, or lose words you typed but didn't save.
+  if (document.fullscreenElement || ['aLabel', 'remText', 'todoInput', 'eName', 'eDate', 'citySearch', 'linkName', 'linkUrl'].some(id => $(id).value.trim())) return true;
+  // Someone was just here. With a panel or paused music open, he gives it longer.
+  if (still < (MUSIC.on ? 60 : openPane ? 30 : 1) * 60000) return true;
+  // A timer keeps going through an update, but he'd rather let it finish, for up to three hours.
+  if ([S.timer, S.pomo].some(x => x.status === 'running' && (x.end - t < 2 * 60000 || t - UP.at < 3 * 3600000))) return true;
+  return !!(na && na.d - now < 3 * 60000) || !upLoud();
+}
+// Once a second.
+function upStep(now) {
+  const t = now.getTime();
+  // He mentions it once, the next time you're looking and not talking with him.
+  if (UP.tell && t - UP.near > 8000 && !trip && !upChat(t)) whenQuiet(() => { UP.tell = false; lvSet('happy', 1600); return 'I updated myself. You have the newest Loonie now.'; }, 1);
+  if (UP.asked) { if (t > UP.asked + (upTalking() ? 8000 : 1200)) upGo(); return; }
+  if (UP.next && !UP.going && t > UP.hold && !upBusy(now)) upGo();
+}
+async function upGo() {
+  if (UP.going) return;
+  UP.going = true;
+  const asked = !!UP.asked;
+  // He only lets go of this page when there's one to come back to.
+  let there = false;
+  try { const c = await upCopy(); there = !!(c && await c.match(upAt)); } catch (e) {}
+  if (!there) there = await reach();
+  // Something came up meanwhile, so he waits for the next quiet moment.
+  if (there && !asked && upBusy(new Date())) { UP.going = false; return; }
+  if (there) try {
+    localStorage.setItem(KEY, JSON.stringify(S));
+    sessionStorage.setItem('loonie-up', JSON.stringify({to: UP.next, at: Date.now(), tries: UP.tries + 1, hid: hiddenAt, win: lastInWindow, loud: !!actx && actx.state === 'running', asked}));
+    setTimeout(upStay, 60000);
+    location.reload();
+    return;
+  } catch (e) {}
+  if (asked) notify('I can’t reach my page right now, so I’m staying as I am.');
+  upStay();
+}
+// It didn't work out this time. He tries again later.
+function upStay() {
+  UP.going = false; UP.asked = 0;
+  UP.hold = Date.now() + 10 * 60000;
+  renderUp();
+}
+// Back from his own update. Nobody opened the page, so there's no hello and no "you're back": those wait until you look.
+function upBack(hello) {
+  const n = UP.from, here = document.visibilityState === 'visible';
+  if (!here) hiddenAt = n.hid || Date.now();
+  // The page that opened is still the old one, so he gives the site some time.
+  if (BUILD < n.to) { UP.tries = n.tries; UP.hold = Date.now() + Math.min(n.tries, 12) * 30 * 60000; }
+  if (n.asked) {
+    UP.tell = false;
+    const line = BUILD < n.to ? 'I’m back, but the new version isn’t here yet. I’ll try again in half an hour.' : n.to ? 'I’m back! You have the newest Loonie now.' : 'I’m back!';
+    setTimeout(() => { lvSet('happy', 1600); showBar('', line); speak(line); }, 1200);
+  } else if (here && n.hid) hello();
+  // This browser took his sound away after all. From now on he waits until you're there to tap.
+  setTimeout(() => { if (n.loud && !(actx && actx.state === 'running')) { S.up.mute = 1; save(); } }, 4000);
+}
+function renderUp() {
+  const b = $('upBtn');
+  b.hidden = !UP.next;
+  b.disabled = !!UP.asked;
+  b.textContent = UP.asked ? 'Updating…' : 'Update now';
+  $('upNote').textContent = !onWeb ? `This Loonie is from ${upDay(BUILD)}. A clock that’s a file on your computer can’t update itself.`
+    : !UP.next ? `${UP.looked ? 'You have the newest Loonie,' : 'This Loonie is'} from ${upDay(BUILD)}. When there’s a newer one, he updates himself at a quiet moment.`
+    : `There’s a newer Loonie, from ${upDay(UP.next)}. ${upLoud() ? `He updates himself ${document.fullscreenElement ? 'once you leave full screen' : 'at a quiet moment'}, or you can do it now.` : 'In this browser an update turns his sound off until you tap the page, so he waits for you.'}`;
+}
+// "Update yourself", "are you up to date?", "which version are you?"
+const UP_ME = '(?:you|yourself|your ?self|loon(?:ie|y|ey)|the clock|this clock)', UP_NEW = '(?:new(?:er|est)?|latest)';
+const UP_ASKS = [
+  ['again', `(?:refresh|reload|restart|reboot) ${UP_ME}(?: now)?`],
+  ['go', `(?:update|upgrade)(?: ${UP_ME})?(?: now)?|(?:get|install|load|use|switch to) (?:the |your |a )?${UP_NEW} (?:loonie|version|update)(?: of ${UP_ME})?`],
+  ['look', `are you (?:the )?(?:(?:fully |all )?up to date|updated|${UP_NEW}(?: (?:1|one|loonie|version))?)|(?:is this|do i have) (?:the )?${UP_NEW} (?:1|one|loonie|version|you)(?: of ${UP_ME})?`
+    + `|(?:do you have|is there|check for|look for) (?:an |any |a )?(?:updates?|${UP_NEW} versions?) (?:of|for) ${UP_ME}|(?:do you have|is there) (?:an |any |a )?(?:updates?|${UP_NEW} (?:loonie|version))|(?:check|look) for (?:a |any )?${UP_NEW} (?:loonie|versions?)`],
+  ['which', `(?:what|which) version (?:are you|is this|do i have|of ${UP_ME} (?:is this|do i have|are you))|what(?:'s| is) (?:your|loonie's|the) version(?: number)?|when were you (?:last )?updated|when did you (?:last )?update(?: yourself)?`]
+].map(([k, re]) => [k, new RegExp(`^(?:${re})$`)]);
+function upCommand(t) {
+  const hit = UP_ASKS.find(([, re]) => re.test(t)), k = hit && hit[0];
+  if (!k) return null;
+  if (k === 'which') return `I’m the version from ${upDay(BUILD)}.${UP.next ? ' There’s a newer me already. Say “update yourself” to switch now.' : ''}`;
+  if (ringing) return 'Say “stop” first, then I can do that.';
+  if (!onWeb) return 'You opened me as a file on your computer, so I can’t update myself.';
+  if (offline() && !(k === 'again' && KEPT.ok)) return 'I need the internet for that. I’ll look again as soon as it’s back.';
+  if (k === 'again') { UP.asked = Date.now(); return 'Okay, back in a second.'; }
+  upAsk(k === 'go');
+  return '';
+}
+async function upAsk(go) {
+  await null;
+  showBar('', 'Let me check…', true);
+  const had = UP.looked;
+  await upLook();
+  const say = UP.next ? (go ? 'There’s a newer me! Back in a second.' : 'There’s a newer me. I’ll switch at a quiet moment, or say “update yourself” to do it now.')
+    : UP.looked === had ? 'I couldn’t check that right now. I’ll look again in a few minutes.'
+    : `I’m ${go ? 'already ' : ''}the newest Loonie, from ${upDay(BUILD)}.`;
+  showBar('', say); speak(say);
+  if (go && UP.next) UP.asked = Date.now();
+}
+// When the copy saved on this computer changes, its keeper (sw.js) asks if this clock can update itself.
+if (onWeb && navigator.serviceWorker) {
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (!e.data || !e.data.look) return;
+    if (e.ports[0]) e.ports[0].postMessage({ok: true});
+    setTimeout(upLook, 1000);
+  });
+  navigator.serviceWorker.startMessages();
 }
 
 /* ---------- Answering questions ---------- */
@@ -6598,7 +6786,7 @@ function voiceError(code) {
 }
 /* Hearing without internet. Chrome can keep a voice pack on the computer. With it he still hears you when the internet
    is out, and what you say never leaves the computer then. */
-const EAR = {state: '', busy: false, note: '', plain: false, bad: false, miss: 0, t: null};
+const EAR = {state: '', busy: false, note: '', plain: false, bad: false, miss: 0, t: null, wait: false};
 const earCan = !!(SR && SR.available && SR.install);
 // Also for ten minutes after Chrome's online speech service couldn't be reached, whatever the reason.
 const earLocal = () => EAR.state === 'available' && (offline() || (!EAR.bad && Date.now() - EAR.miss < 10 * 60000));
@@ -6737,7 +6925,8 @@ function startHands() {
   if (!S.handsFree || !SR || rec || (bgBlocked && document.visibilityState !== 'visible')) { updateMic(); return; }
   bgBlocked = false;
   // Without internet and without the voice pack there's nothing to listen with, so he waits.
-  if (deaf()) { restartT = setTimeout(startHands, 20000); updateMic(); return; }
+  EAR.wait = deaf();
+  if (EAR.wait) { restartT = setTimeout(startHands, 20000); updateMic(); return; }
   const r = new SR();
   rec = r; recMode = 'hands';
   r.lang = recLang(); r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
@@ -6863,6 +7052,7 @@ function loop() {
     renderClock(now);
     // The music comes back up once he's done talking and listening.
     if (MUSIC.ducked && !LV.speaking && Date.now() > armedUntil && recMode !== 'ptt' && !('speechSynthesis' in window && speechSynthesis.speaking)) musicDuck(false);
+    upStep(now);
   }
   // Timers count from when they started, not on the clock's seconds, so they refresh on every tick.
   if (newSec || S.timer.status === 'running' || S.pomo.status === 'running') {
@@ -7141,7 +7331,9 @@ document.addEventListener('pointerdown', () => {
 }, true);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    UP.near = Date.now();
     applyWake(); loop(); resumeHands(); fetchWeather(false); FX.run(); deskRun();
+    if (Date.now() - UP.looked > 3 * 60000) upLook();
     // Back after a while away: he's happy to see you.
     const away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
@@ -7155,6 +7347,8 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('pointerdown', markSeen, true);
 document.addEventListener('keydown', markSeen, true);
+document.addEventListener('pointermove', () => { UP.near = Date.now(); }, {passive: true});
+$('upBtn').addEventListener('click', () => { UP.asked = Date.now(); renderUp(); });
 $('mailCopy').addEventListener('click', async () => {
   const code = mailScript(), box = $('mailCode');
   box.value = code;
@@ -7191,11 +7385,19 @@ lvDress(false);
 syncSettings();
 renderAll();
 layoutSky();
+// Ready to be seen, once its lettering is in.
+const uncover = () => { void document.body.offsetWidth; document.documentElement.classList.remove('wait'); if (ringing) $('ringStop').focus(); };
+if (document.fonts && document.fonts.status === 'loading') Promise.race([document.fonts.ready, new Promise(go => setTimeout(go, 300))]).then(uncover); else uncover();
 setTimeout(() => lvChat(new Date()), 5000);
 recoverTimers();
+if (UP.from) lastInWindow = UP.from.win;
 checkBedSchedule(false);
-updateSoundBanner();
+// After an update of his own, the sound you turned on before is still on, so there's nothing to tap.
+if (navigator.userActivation && navigator.userActivation.hasBeenActive) { $('soundBanner').hidden = true; getAudio(); setTimeout(updateSoundBanner, 1500); }
+else updateSoundBanner();
 updateMic();
+UP.tell = S.chatty && S.buddy.seen > 0 && S.up.ran < BUILD;
+if (S.up.ran !== BUILD) { S.up.ran = BUILD; save(); }
 loop();
 setInterval(loop, 250);
 fetchWeather(false);
@@ -7210,15 +7412,18 @@ keepPage();
 makeIcon();
 if (S.mail.url) setTimeout(() => checkMail(false), 2500);
 // Opened for the first time today: "Hey Rayan, what are we building today?" Back after a long time: he missed you.
-setTimeout(() => {
+const hello = () => setTimeout(() => {
   if (document.visibilityState === 'visible' && lvDayHello()) return;
   const long = S.buddy.seen && Date.now() - S.buddy.seen >= 3 * 3600000;
   S.buddy.seen = Date.now(); save();
   if (!tripTip() && long) lvMissed();
 }, 1200);
+if (UP.from) upBack(hello); else hello();
+setTimeout(upLook, 20000);
+setInterval(upLook, 10 * 60000);
 
 /* For tinkering from the browser console: webClock.say('set a timer for 5 minutes') */
-window.webClock = {say: handleCommand, run: runCommand, brain: BRAIN, ask: ASK, net: NET, ear: EAR, pc: PC, normalize, parseClock, parseDuration, state: S};
+window.webClock = {say: handleCommand, run: runCommand, brain: BRAIN, ask: ASK, net: NET, ear: EAR, pc: PC, up: UP, normalize, parseClock, parseDuration, state: S};
 }
 </script>
 </body>

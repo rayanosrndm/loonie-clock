@@ -7,7 +7,7 @@
 <title>Loonie</title>
 <!-- When this version was made. A clock that's already open updates itself when it sees a later time here, so move this
      forward with every upload. -->
-<meta name="loonie-build" content="2026-12-23T20:49Z">
+<meta name="loonie-build" content="2026-12-24T02:27Z">
 <script>
 // The page stays covered until the clock has its look, so an update never lights up a dark bedroom.
 document.documentElement.classList.add('wait');
@@ -796,7 +796,7 @@ body.bed.peek .dock{opacity:1;pointer-events:auto}
     </section>
 
     <section class="pane" data-pane="help" data-title="Talk to Loonie" hidden>
-      <p class="note" style="margin-top:0">Tap Speak and say a command. With hands-free listening on, start with his name: “<span class="helpWake">Loonie</span>, what time is it?” He chirps when he hears you. Say just his name and he answers “Yes?”. Voice works in Chrome, Edge and Safari. Without internet it needs one more step, in Settings under “Without internet”.</p>
+      <p class="note" style="margin-top:0">Tap Speak and say a command. With hands-free listening on, start with his name: “<span class="helpWake">Loonie</span>, what time is it?” He chirps when he hears you. Say just his name and he answers “Yes?”. Then take your time, he waits until you’re done. Voice works in Chrome, Edge and Safari. Without internet it needs one more step, in Settings under “Without internet”.</p>
       <div class="group" style="margin-top:12px">
         <h3>Questions</h3>
         <ul class="say"><li>How far is the Moon from Earth?</li><li>Who was the 5th president of the United States?</li><li>How tall is the Eiffel Tower?</li><li>Why is the sky blue?</li><li>What does “resilient” mean?</li><li>How do you spell necessary?</li><li>What's 15 percent of 80?</li><li>How many feet are in 3 metres?</li><li>When is Ramadan?</li><li>What time is it in Tokyo?</li><li>What's the weather in Paris?</li><li>Then: how old is he? What about Mars? Tell me more, look it up, open the article</li><li>Stop, to cut a long answer short</li></ul>
@@ -3313,7 +3313,7 @@ function runCommand(raw) {
       return /^(?:hey|hi|hello|yo)\b/.test(w[0]) ? `Hi${who(' ')}! What can I do for you?` : "That's me! What can I do for you?";
     }
   }
-  t = politely(t);
+  t = politely(t).replace(/^(remind me(?: (?:every|at|in|on|today|tonight|tomorrow) .+?)?) (?:that )?(?:i|we) (?:(?:have|need|got) to|should|must) /, '$1 to ');
   const now = new Date();
   const has = re => re.test(t);
   let x;
@@ -3537,29 +3537,36 @@ function runCommand(raw) {
   if ((x = t.match(/^add (.+)$/))) { const item = addTodo(cleanItem(x[1])); return item ? `Added ${lcFirst(item.text)} to your to-do list.` : null; }
   return (x = nameOnly(t)) !== null || (x = pcLast(t, asked)) !== null ? x : leftover(q, asked);
 }
-function handleCommand(raw, alts) {
+// "Don't open YouTube."
+const DONT = /^(?:(?:no|oh|ok|okay|wait|and|but|so|please) )*(?:don't|do not) (?:open|launch|set|start|turn|switch|search|look up|google|click|type|write|press|connect|close)\b/;
+/* Does what you said, or says that he doesn't get it. With more on, he only says so by returning false, because the rest of
+   your sentence may still be coming. */
+function handleCommand(raw, alts, more) {
   const cands = [raw].concat(alts || []).filter(Boolean), looking = ASK.busy, w = normalize(raw).match(wakeRe());
   dropAsk();
-  if (looking && /^(?:(?:ok|okay) )?(?:no|stop|cancel|wait|enough|never ?mind|forget it|be quiet)\b/.test(w ? w[1].trim() : normalize(raw))) { hush(); hideBar(); return; }
+  if (looking && /^(?:(?:ok|okay) )?(?:no|stop|cancel|wait|enough|never ?mind|forget it|be quiet)\b/.test(w ? w[1].trim() : normalize(raw))) { hush(); hideBar(); return true; }
+  if (DONT.test(w ? w[1].trim() : normalize(raw))) { reply(raw, 'Okay, I won’t.'); return true; }
   for (const c of cands) {
     let r = null;
     try { r = runCommand(c); if (r === false) r = lookUpPage(c, cands); } catch (e) { console.error(e); r = 'Something went wrong with that command.'; }
-    if (r && r.q) { answer(c, r); return; }
-    if (r && r.pc) { pcRun(c, r); return; }
+    if (r && r.q) { answer(c, r); return true; }
+    if (r && r.pc) { pcRun(c, r); return true; }
     if (r !== null) {
-      if (r === '') { hideBar(); return; }
-      reply(c, r);
-      return;
+      if (r === '') hideBar(); else reply(c, r);
+      return true;
     }
   }
+  if (more === true) return false;
   // Right after "what are we building today?", an answer like "a website" is about that.
   if (Date.now() < buildAsk) {
     const b = buildReply(raw);
-    if (b) { showBar(`“${raw}”`, b); speak(b); return; }
+    if (b) { showBar(`“${raw}”`, b); speak(b); return true; }
   }
   const last = lastTry(raw);
   if (last && last.q) answer(raw, last);
+  else if (!last && more) return false;
   else reply(raw, last || 'Sorry, I didn’t understand that. Say “help” to hear what I can do.');
+  return true;
 }
 
 /* ---------- Daily reminders ---------- */
@@ -3667,12 +3674,12 @@ function lvDayHello() {
   S.buddy.day = dk; S.buddy.hello = dk; S.buddy.seen = Date.now(); save();
   helloAt = Date.now();
   const line = `Hey${who(' ')}, what are we building today?`;
+  // Answer out loud, no wake word needed.
+  if (recMode === 'hands') turnNew(15000, line);
   lvSet('cheer', 2800);
   showBar('', line);
   sayWhenAllowed(line);
-  // Answer out loud, no wake word needed.
   buildAsk = Date.now() + 2 * 60000;
-  if (recMode === 'hands') armedUntil = Date.now() + 15000;
   return true;
 }
 // What he says back to "we're building a website".
@@ -3682,7 +3689,7 @@ function buildReply(raw) {
     .replace(/^(?:we(?:'re| are)|i(?:'m| am)|i want to|let'?s|we should|we will|we'll|we're going to|i'm going to)\s+(?:be\s+)?(?:build(?:ing)?|make|making|work(?:ing)? on|cod(?:e|ing)|do(?:ing)?|creat(?:e|ing))\s+/, '')
     .replace(/^(?:build(?:ing)?|making|make|creating|create|coding|code)\s+/, '');
   if (!w || w.split(' ').length > 14) return null;
-  if (/^(?:nothing|not much|idk|i don'?t know|no idea|dunno|nothing yet|not sure)\b/.test(w)) return "No plans yet? That's okay. Let's find something fun to make!";
+  if (/^(?:nothing|no|nope|nah|not much|not really|not yet|idk|i don'?t know|no idea|dunno|nothing yet|not sure)\b/.test(w)) return "No plans yet? That's okay. Let's find something fun to make!";
   lvSet('cheer', 2600);
   return pick([`Ooh, ${w}? I love it. Let's build it! Say “start a focus session” when you're ready.`, `${cap(w)}? That sounds awesome. I'll be right here cheering you on.`]);
 }
@@ -5142,7 +5149,7 @@ function askParse(raw) {
   else if ((m = t.match(/^what (?:is |are )?(?:the )?(?:meaning|definition) of (?:the word )?(.+)$|^(?:the )?(?:meaning|definition) of (?:the word )?(.+)$|^what (?:does|do) (?:the word )?(.+?) means?$|^define (?:the word )?(.+)$/)) && !/^(?:life|dream)/.test(m[1] || '')) { Q.kind = 'word'; Q.ent = bareName(m[1] || m[2] || m[3] || m[4]); body = Q.ent; }
   else if ((m = t.match(/^what (?:does|do|did) (?:the )?(.+?) stand for$/))) { Q.kind = 'stands'; Q.ent = m[1]; body = m[1]; }
   else if ((m = t.match(/^(?:how far(?: away)?|what is the distance|(?:the )?distance)(?: is| are| between| of)? (.+)$/))) {
-    const p = m[1].replace(/ away\b/, '').replace(/\b(?:is|are|it)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^to /, '').match(/^(?:from |between )?(.+?)(?: (?:from|to|and) (.+))?$/);
+    const p = m[1].replace(/ away\b/, '').replace(/\b(?:is|are|it)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^to /, '').match(/^(?:from |between )?(.+?)(?: (?:from|to|and) (.+))?$/) || [];
     const home = /^(?:earth|we|us|here|me|i)$/;
     Q.kind = 'far'; Q.need = 'len'; Q.ent = bareName(p[1]); Q.other = bareName(p[2]);
     if (home.test(Q.ent) && Q.other) [Q.ent, Q.other] = [Q.other, 'earth'];
@@ -6778,7 +6785,7 @@ function voiceError(code) {
   const msgs = {
     'not-allowed': 'Microphone access is blocked. Allow the microphone for this page in your browser settings.',
     'service-not-allowed': 'This browser does not allow speech recognition here. Try Chrome or Edge.',
-    'no-speech': "I didn't hear anything. Tap Speak and try again.",
+    'no-speech': NOT_HEARD,
     'network': deafSay(),
     'audio-capture': 'No microphone was found.'
   };
@@ -6854,6 +6861,7 @@ function earSwitch() {
 }
 function stopRec() {
   clearTimeout(restartT);
+  turnEnd(true);
   if (rec) {
     const r = rec;
     rec = null; recMode = null;
@@ -6871,22 +6879,23 @@ function startPTT() {
   getAudio();
   const r = new SR();
   rec = r; recMode = 'ptt';
-  r.lang = recLang(); r.interimResults = true; r.continuous = false; r.maxAlternatives = 3;
+  r.lang = recLang(); r.interimResults = r.continuous = true; r.maxAlternatives = 3;
   earSet(r);
+  r.woke = -1;
   let done = false, again = false;
+  // The same patience as after his name. When he's done with you, the microphone closes.
   r.onresult = e => {
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const res = e.results[i];
-      if (res.isFinal) {
-        done = true;
-        const alts = alternatives(res);
-        if (alts.length) handleCommand(alts[0], alts.slice(1));
-      } else interim += res[0].transcript;
+    for (let i = e.resultIndex; i < e.results.length && rec === r; i++) {
+      const res = e.results[i], alts = res.isFinal ? alternatives(res).map(a => { const m = normalize(a).match(wakeRe()); return m ? afterWake(a, m[1].trim()) : a; }).filter(Boolean) : [];
+      if (!alts.length) continue;
+      done = true;
+      if (ringing) { stopRec(); handleCommand(alts[0], alts.slice(1)); resumeHands(); }
+      else turnHeard(alts, Array.from(e.results).slice(i + 1).some(x => x[0].transcript.trim()));
     }
-    if (interim && !done) showBar('Listening…', interim, true);
+    if (rec === r) turnLive(liveWords(r, e.results));
   };
   r.onerror = e => {
+    if (!TURN.said && !TURN.live) turnEnd(true);
     done = true;
     if (e.error === 'network') { if (!r.processLocally) EAR.miss = Date.now(); netLost(); }
     // The internet just went: with the voice pack, he goes on listening right here.
@@ -6896,29 +6905,281 @@ function startPTT() {
   r.onend = () => {
     if (rec === r) { rec = null; recMode = null; }
     if (again) { startPTT(); return; }
-    if (!done) notify("I didn't hear anything. Tap Speak and try again.");
+    if (TURN.live) turnAdd([TURN.live]);
+    else if (!done) { turnEnd(true); notify(NOT_HEARD); }
     updateMic();
     resumeHands();
   };
-  try { r.start(); showBar('', 'Listening…', true); }
+  try { r.start(); turnNew(WAITS.begin); TURN.asked = true; turnBar('', 'Listening…'); }
   catch (e) { rec = null; recMode = null; notify("The microphone couldn't start. Try again."); }
   updateMic();
 }
+const NOT_HEARD = "I didn't hear anything. Tap Speak and try again.";
 function resumeHands() {
   clearTimeout(restartT);
   if (S.handsFree && SR && !rec) restartT = setTimeout(startHands, 400);
 }
-let handsStartedAt = 0, handsFails = 0, ackAt = 0, bgBlocked = false;
+/* ---- Letting you finish ----
+   The browser cuts what you say into pieces, one at every breath. Once you've called him, he puts the pieces back together and
+   only does something when you've really stopped. The microphone hears his own "Yes?" too, so he leaves that out. */
+const TURN = {said: '', other: [], alone: [], whole: [], live: '', mine: '', bar: '', half: '', asked: false, unsure: false, maybe: false, again: false, call: false, from: 0, till: 0, heard: 0, full: 0, liveAt: 0};
+// How long he gives you, in milliseconds: after your call, to begin, after half a sentence, when he isn't sure yet, when he's writing it
+// down, when it could still get longer, and to take a breath. The last two are for a TV or a song that never stops: after a whole sentence of yours, and in all.
+const WAITS = {call: 1200, begin: 10000, half: 5000, rest: 2500, write: 2000, longer: 1500, breath: 1100, chatter: 12000, most: 60000};
+const ASKING_IT = /^(?:what|who|whose|whom|where|when|why|how|which|is|are|was|were|am|do|does|did|can|could|will|would|should|has|have|had)\b|^(?:tell me|let me know|i wonder|find out) (?:what|who|where|when|why|how|which|if)\b/;
+// These can't wait, and nothing comes after them.
+const AT_ONCE = /^(?:stop(?: (?:it|that|talking|typing|the music))?|cancel|never ?mind|forget it|(?:that's )?enough|be quiet|quiet|shut up|shush|silence|nothing|no|nope|nah|yes|yeah|yep|sure|pause|resume|continue|next|skip|previous|back|go back|undo|louder|quieter|brighter|dimmer|mute|unmute|volume (?:up|down)|up|down|left|right|more|less|again|(?:double |right )?click|(?:scroll|page) (?:up|down)|(?:press )?(?:enter|escape)|help|thanks|thank you|(?:next|skip|previous|pause|stop|resume|mute|unmute)(?: (?:the|this|that|my))? (?:song|track|video|music|sound)|(?:play|skip to) the (?:next|previous|last) (?:song|track|video))$/;
+// "Set a timer", "open", "turn on": the most important word is missing. He waits for it, and asks or tries when it doesn't come.
+const NEEDS_MORE = new RegExp('^(?:(?:set|make|create|put|add)(?: me)?(?: up| on)? (?:(?:an?|the|my|another) )?(?:new )?(?:timer|alarm|reminder|countdown|event)|start (?:an?|another)(?: new)? (?:timer|countdown)|wake me(?: up)?|remind me(?: every \\S+)?(?: at \\S+)?|' +
+  'search(?: for| up| google| youtube| amazon| wikipedia| spotify| online| the (?:web|internet))?|google|look(?: up| for)?|find(?: me)?|add|open(?: up)?|launch|put on|type|write|turn(?: on| off| up| down)?|switch(?: on| off)?|connect|pair|' +
+  '(?:set |change )?(?:the |my )?(?:volume|brightness)|set|move(?: the (?:mouse|cursor|pointer))?|press|hit|hold|go|take me|bring me|bring up|pull up|show(?: me)?|tell(?: me)?|give me|say|spell|define|translate|convert|calculate|change(?: (?:the|my) \\S+)?|' +
+  'delete|remove|start|read|how (?!(?:is|are|was|were|do|does|did|can|come|about|dare)\\b)\\S+ (?!(?:is|are|was|were)$)\\S+|(?:what|which) (?:time|day|date|year|month)|what(?:\'s| is) \\S+ percent|' +
+  'how (?:do|can|could|should|would|to)(?: (?:i|you|we|they|people))? (?:make|get|find|open|tie|cook|say|spell|use|fix|build|write|draw|convert|turn|change|set|connect|install|delete|remove|add|play|clean|solve|pronounce|translate)|' +
+  '.*\\bthe (?:next|last|first|second|third|(?:four|fif|six|seven|eigh|nin|ten)th|\\d+(?:st|nd|rd|th)|\\w{3,}est)|' +
+  '(?:what|who)(?:\'s| is| are| was| were) the (?:\\S+ )?(?:capital|president|prime minister|king|queen|mayor|population|currency|language|flag|size|height|weight|age|price|cost|distance|area|name|meaning|definition|square root|author|founder|inventor|owner|boss|ceo)|' +
+  '.*\\b(?:mount|saint|san|los|las|the united|the new(?: york)?|don\'t|do not))$');
+// What he writes down or looks for word by word, and a time that can still get its "minutes" or "AM".
+const WORD_FOR_WORD = /^(?!.* (?:to|on) (?:my|the) (?:\S+ )?(?:list|todos?)$)(?:add|remind|type|write|note|search|look up|google|hey|hi|hello)\b|\b(?:timer|alarm|wake me)\b.*\d$/;
+const HOLD_ON = /^(?:(?:just|please|wait|hold on|hang on|(?:give me )?(?:a |1 )?(?:sec|second|minute|min|moment)|let me (?:think|see)(?: about (?:it|that))?) ?)+$/;
+const NOT_NOW = /^(?:nothing|no|nope|nah|not you|not now|no thanks|no thank you|(?:sorry )?(?:i )?wasn't (?:talking to )?you|(?:sorry )?i didn't call you|sorry|my bad|false alarm)$/;
+// "Open YouTube", a breath, "and set a timer": that's a second thing.
+const SECOND_THING = /^(?:(?:and|then|also|plus) )+(?:(?:please|can you|could you) )*(?:open|launch|play|set|start|stop|pause|turn|mute|unmute|volume|search|look up|google|tell me|show|close|click|scroll|move|press|connect|take me|go to|add|remind me|wake me|what|who|when|where|how|is|will)\b|^(?:open|launch|play|set an?|start an?|turn|mute|search|look up|google|tell me|close|click|scroll|take me|go to|add|remind me|wake me)\b/;
+// Only the way into a sentence: "can you", "I want to", "so". Or one little word by itself.
+const onlyLead = said => { const t = normalize(said); return !`${t} `.replace(LEAD, '').trim() || /^(?:can|could|would|will|i|i'd|i'll|i'm|i want|i wanna|i need|i'd like|i would(?: like)?|let|well|like|so|and|or|but|if|what|what's|who|who's|how|how's|where|where's|when|when's|which|is|are|was|were|do|does|did|a|an|the|my|your|our|their|some|this|that|it|you|we|they|he|she|to|for|of|at|in|on|from|with|by|about|than|because|every)$/.test(politely(t)); };
+// "Where are you from", "what is it made of": a question can end like that.
+const WHOLE = /^where\b.* from$|^(?:what|who)(?:'s| is| are| was| were| do| does| did) (?:it|he|she|they|you|this|that|i|we)\b.* (?:for|of|to|about|with|by|at|on)$/;
+// Nobody stops there: "search Google for", "what's the", "add milk and", "how do I".
+function halfSaid(k) {
+  if (WHOLE.test(k)) return false;
+  if (/(?:^| )(?:a|an|the|my|your|our|their|some|and|or|but|because|than|every)$/.test(k)) return !/(?:\b(?:vitamin|hepatitis|class|grade|plan|group|section|option|exit|gate|press|hit|control|ctrl|shift|alt|windows|key|letter)| type) a$/.test(k);
+  if (/^remind me(?: .+)? (?:that|(?:i|we)(?: (?:have|need|got|should|must))?)$/.test(k)) return true;
+  const prep = /(?:^| )(?:to|for|of|at|from|with|by|about|into|onto)$/.test(k), n = k.split(' ').length;
+  if (!ASKING_IT.test(k)) return (prep && (n < 5 || /^(?:add|remind)\b/.test(k))) || (Date.now() < buildAsk && /\b(?:building|making|creating|working on|coding|doing)$/.test(k));
+  return /^(?:what|where|when|how) to$|^how (?!come$|so$)\S+$|\b(?:do|does|did|can|could|should|will|would|have|has|had) (?:i|you|we|they|he|she|it|people)$/.test(k)
+    || /^(?:is|are|was|were) (?:it|he|she|they|you|there|this|that|i|we)(?: any)?$|^(?:do|does|did) (?:i|you|we|they) have(?: any)?(?: new)?$/.test(k)
+    || (/ of$/.test(k) && !/\b(?:made|afraid|capable|proud|sick|tired|full|think|thinking|consists?|die|died|out|kind|sort) of$/.test(k))
+    || (/^(?:what|who|where|when|why|how|which)(?: \S+){0,3} (?:is|are|was|were|do|does|did|can|could|will|would|should)$/.test(k) && !/ (?:i|you|we|they|he|she|it|this|that|there) \S+$| (?:do|does|did|can|could|will|would|should)\b.* (?:do|did)$/.test(k));
+}
+function howLong() {
+  const t = normalize(TURN.said), k = politely(t);
+  if (Date.now() < ASK.offer && [YES, NO, LOOKIT].some(re => re.test(t))) return 0;
+  // He's about to leave for another page, so "stay" can't wait either.
+  if (trip || AT_ONCE.test(k)) return 0;
+  if (onlyLead(TURN.said)) return Math.max(WAITS.half, TURN.till - Date.now());
+  if (halfSaid(k)) return WAITS.half;
+  if (NEEDS_MORE.test(k) || (k === 'play' && !MUSIC.on) || (k === 'close' && !openPane) || (/ another$/.test(k) && !/^(?:tell|give) me another$/.test(k)) || (/ (?:to|for|of|at|from|with|by|about|into|onto|in|on|under|around|near|between|until|till|before|after|without)$/.test(k) && !WHOLE.test(k) && !/^(?:turn|switch|put|keep|leave|log|sign|zoom|plug|hold|go|come|move|click on \S+)\b/.test(k))) return WAITS.rest;
+  return WORD_FOR_WORD.test(k) ? (/^(?:add|remind|type|write|note)\b/.test(k) ? WAITS.write : WAITS.longer) : TURN.asked ? WAITS.breath : 0;
+}
+function turnNew(ms, mine) {
+  Object.assign(TURN, {said: '', other: [], alone: [], whole: [], live: '', mine: mine || '', half: '', asked: !!mine, unsure: false, maybe: false, again: false, call: false, from: Date.now(), till: Date.now() + ms, heard: 0, full: 0});
+  turnWait(ms);
+}
+// A tab in the background gets its timers up to a second late, but those of a worker come on time. The page's own timer is
+// there as well, in case there's no worker.
+const SOON = {n: 0, t: null, go: null, w: null, at: 0, late: false};
+function soon(ms, go) {
+  soonOff();
+  SOON.go = go; SOON.at = Date.now() + ms; SOON.late = false;
+  SOON.t = setTimeout(soonDue, ms, SOON.n);
+  try {
+    if (!SOON.w) {
+      SOON.w = new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(postMessage, e.data[0], e.data[1])'], {type: 'text/javascript'})));
+      SOON.w.onmessage = e => soonDue(e.data);
+      SOON.w.onerror = e => e.preventDefault();
+    }
+    SOON.w.postMessage([ms, SOON.n]);
+  } catch (e) { SOON.w = {postMessage() {}}; }
+}
+// A game can keep the computer so busy that this comes late. What you said in the meantime is on its way in then, and that goes first.
+function soonDue(n) {
+  const go = SOON.go;
+  if (n !== SOON.n || !go) return;
+  if (Date.now() - SOON.at > 400 && !SOON.late) { soon(500, go); SOON.late = true; return; }
+  soonOff(); go();
+}
+function soonOff() { clearTimeout(SOON.t); SOON.n++; SOON.go = null; }
+// As long as he hasn't come to a decision, what you say still counts, however late it gets in.
+const inTurn = () => !!SOON.go || Date.now() < armedUntil;
+const turnMost = () => Math.min(TURN.from + WAITS.most, TURN.full ? TURN.full + WAITS.chatter : Infinity);
+function turnWait(ms) {
+  // Until your first word, you keep all the time you had.
+  if (!TURN.said && !TURN.live) ms = Math.max(ms, TURN.till - Date.now());
+  ms = Math.max(0, Math.min(ms, turnMost() - Date.now()));
+  soon(ms, turnDone);
+  // When the computer is busy timers come late, so what you say still counts a little longer.
+  armedUntil = Date.now() + ms + 2000;
+  lvSet('listen', ms + 500);
+}
+function turnBar(heard, text) { TURN.bar = text; showBar(heard, text, true); }
+function turnEnd(quiet) {
+  soonOff();
+  armedUntil = 0;
+  // His "Yes?" or "Listening…" goes away, but not a message that came in between.
+  if (quiet && TURN.bar && ($('bubble').hidden ? $('tText') : $('bText')).textContent === TURN.bar) hideBar();
+  Object.assign(TURN, {said: '', other: [], alone: [], whole: [], live: '', mine: '', bar: '', half: '', asked: false, unsure: false, maybe: false, again: false, call: false, full: 0});
+  if (LV.mood === 'listen') { LV.until = 0; lvTick(); }
+}
+// How your words fit a line of his. All: they're just a stretch of it. Front: how many of them, from the first, run up to its end.
+// One word in four may be misheard, and one in three when there are many.
+function fits(w, mine) {
+  let row = Array(mine.length + 1).fill(0), least = Infinity, front = 0;
+  const off = n => Math.floor(n / (n < 6 ? 4 : 3));
+  w.forEach((x, i) => {
+    const next = [i + 1];
+    mine.forEach((y, j) => { next.push(Math.min(row[j + 1] + 1, next[j] + 1, row[j] + (x === y ? 0 : 1))); });
+    row = next;
+    if (row[mine.length] <= off(i + 1) && row[mine.length] <= least) { least = row[mine.length]; front = i + 1; }
+  });
+  return {all: front === w.length || (Math.min(...row) <= off(w.length) && (!front || (least > 0 && w.length - front < 2))), front};
+}
+/* What you said, without what the microphone heard of him: his answer when you called, or something he said after that. The
+   browser can run his last words and your first ones together: "today a website". */
+function notMine(raw, over) {
+  const w = normalize(raw).split(' ').filter(Boolean), all = w.join(' ');
+  let from = 0;
+  for (const line of new Set([TURN.mine, lastSpoke > TURN.from ? lastSaid : ''])) {
+    const mine = normalize(line).split(' ').filter(Boolean);
+    if (!mine.length || !w.length) continue;
+    const f = fits(w, mine);
+    // His "Hey" can come with any name, and his short answers can sound like something else.
+    if (f.all || (mine[0] === 'hey' && /^hey(?: (?!what|how|who|when|where|why|can|could|open|play|set|start|stop|tell|add)\S+){0,2}$/.test(all)) || (over && line !== TURN.mine && ownVoice(raw))) return '';
+    from = Math.max(from, f.front);
+  }
+  if (TURN.mine === "I'm here!" && /^(?:(?:i'm|im|i|am|in|hi|him|and|hey|yeah) ){0,2}(?:here|hear|ear|year)$/.test(all)) return '';
+  const hum = TURN.mine === 'Yes?' ? /^(?:yes|yeah|yep|yup|ya|m+|m*h+m+|u+h+|huh|u+m+|oh|ah|eh)$/ : /^(?:m+|m*h+m+|u+h+|huh|u+m+|oh|ah|eh)$/;
+  while (TURN.asked && from < w.length && hum.test(w[from])) from++;
+  return (from ? afterWake(raw, w.slice(from).join(' ')) : String(raw)).replace(/(^|\s)(?:u+h+m*|u+m+|e+r+m+|h+m+)[,.…]*(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
+}
+// An "um" can come in as a little word, like "of", and his own voice as "guess". That's no part of the command you say next.
+const STARTS = /^(?:open|launch|play|pause|stop|set|start|turn|mute|unmute|volume|search|look|google|find|tell|show|close|click|scroll|type|write|press|move|connect|take me|bring me|go|add|remind|wake|cancel|clear|read|what|what's|who|who's|where|where's|when|when's|why|how|how's|which|is|are|do|does|did|can|could|will|would|should)(?: |$)/;
+function loose(said, next) {
+  return /^\S+$/.test(said) && (said.length < 5 || TURN.maybe) && !/^(?:i|you|he|she|it|we|they|this|that|not|don't|never|my|your)$/.test(said) && !ASKING_IT.test(said) && !STARTS.test(said) && !NEEDS_MORE.test(said) && STARTS.test(politely(next));
+}
+// Puts a new piece behind the others. What else the microphone may have heard comes along.
+function turnAdd(alts) {
+  const all = TURN.said && loose(normalize(TURN.said), normalize(alts[0])) ? alts.slice() : [];
+  for (const b of TURN.said ? [TURN.said, ...TURN.other].slice(0, 3) : ['']) for (const a of alts) all.push(`${b} ${a}`.trim());
+  TURN.alone = TURN.said ? alts : [];
+  [TURN.said, ...TURN.other] = [...new Set(all)].slice(0, 6);
+  TURN.live = ''; TURN.heard = Date.now();
+}
+// Now and then the browser drops a piece without ever finishing it, and gives its place to what you say next. He keeps it.
+function turnKeep(next) {
+  if (TURN.live && Date.now() > TURN.liveAt + 900 && normalize(next).split(' ')[0] !== normalize(TURN.live).split(' ')[0]) turnAdd([TURN.live]);
+}
+// A piece of what you're saying. When it can't go on, he does it right away.
+function turnHeard(alts, more, over) {
+  const words = alts.map(a => notMine(a, over)).filter(Boolean);
+  if (words.length) turnKeep(words[0]);
+  TURN.live = '';
+  // His own voice, or just an "uh".
+  if (!words.length) { turnWait(TURN.said ? Math.max(WAITS.rest, howLong()) : 0); return; }
+  const t = normalize(words[0]), k = politely(normalize(TURN.said));
+  if (!TURN.said && HOLD_ON.test(t) && !ringing && !trip && !ASK.busy) { TURN.asked = true; TURN.till = Date.now() + 20000; turnBar('', 'Take your time.'); turnWait(0); return; }
+  if (TURN.said && SECOND_THING.test(t) && howLong() <= WAITS.breath && !WORD_FOR_WORD.test(k)) {
+    const was = lastSaid;
+    turnTry();
+    turnNew(WAITS.rest, lastSaid !== was && saying ? lastSaid : '');
+    TURN.asked = true;
+  }
+  const maybe = !!over && (!TURN.said || TURN.maybe);
+  turnAdd(words);
+  TURN.maybe = maybe;
+  const need = howLong(), ms = Math.max(need, more ? WAITS.rest : 0);
+  // A whole sentence. When only a song or a TV comes after it, this is what he goes by.
+  if (need <= WAITS.breath && !WORD_FOR_WORD.test(politely(normalize(TURN.said)))) { TURN.whole.unshift(TURN.said); TURN.full = TURN.full || Date.now(); }
+  if (!ms) { turnDone(); return; }
+  turnBar('Listening…', TURN.said);
+  turnWait(ms);
+}
+// The words you're in the middle of. While they keep coming, he waits.
+function turnLive(raw, over) {
+  const words = raw && notMine(raw, over);
+  if (!words) return;
+  turnKeep(words);
+  TURN.live = words; TURN.liveAt = Date.now();
+  if (!over) turnBar('Listening…', `${TURN.said} ${words}`.trim());
+  turnWait(WAITS.half);
+}
+// You've stopped. After the Speak button, the microphone closes unless he's still waiting for the rest.
+function turnDone() {
+  const ptt = recMode === 'ptt', any = TURN.said || TURN.live;
+  turnTry();
+  if (!ptt || recMode !== 'ptt' || Date.now() < armedUntil) return;
+  stopRec(); resumeHands();
+  if (!any) notify(NOT_HEARD);
+}
+// Does he know what to do with it?
+function turnTry() {
+  // The browser can leave your last words unfinished. They count too.
+  if (TURN.live) turnAdd([TURN.live]);
+  if (TURN.call && !TURN.said) { turnYes(); return; }
+  // With hands-free off he can't hear you after this, so then he doesn't ask for it again.
+  if (!S.handsFree) TURN.again = true;
+  const was = {...TURN}, {said} = was, t = normalize(said), k = politely(t), offered = Date.now() < ASK.offer && [YES, NO, LOOKIT].some(re => re.test(t));
+  // Nobody said anything, or only "can you…", or "nothing": he goes back to his desk without a word.
+  if (!said || (!offered && (onlyLead(said) || (was.asked && Date.now() > buildAsk && NOT_NOW.test(t))))) { turnEnd(true); return; }
+  turnEnd();
+  if (!offered && halfSaid(k) && !/^(?:type|write|remind me every)\b|\b(?:timer|alarm)\b/.test(k)) {
+    if (was.again) reply(said, `I only heard the start of that. ${S.handsFree ? 'Call me' : 'Tap Speak'} and say it again.`);
+    else { turnAgain(said, 'I only heard the start of that. Say it again?'); TURN.half = said; }
+    return;
+  }
+  // The last piece can make sense by itself, when what came before it was something else.
+  const all = was.other.concat(/\b(?:don't|not|never|without|no)\b/.test(t) ? [] : was.alone);
+  // Asked to say it again, you may say only the part that was missing.
+  if (was.half) all.push(`${was.half} ${said}`);
+  if (handleCommand(said, all, true)) return;
+  Object.assign(TURN, was);
+  if (Date.now() > buildAsk && NOT_NOW.test(t)) { turnEnd(true); return; }
+  // Not something he knows, but there may be more coming.
+  const left = was.heard + WAITS.rest - Date.now(), n = k.split(' ').length;
+  if (left > 150 && Date.now() < turnMost()) { turnWait(left); return; }
+  turnEnd();
+  if (was.whole.some(c => c !== said && handleCommand(c, [], true))) return;
+  Object.assign(TURN, was);
+  // One stray word after his "Yes?", his own voice misheard, or something that may not have been for him: no need to be sorry
+  // about that. He goes on listening for as long as you had.
+  const size = normalize(was.mine).split(' ').length, stray = was.unsure || (was.maybe && size < 4 && n <= size + 1) || (Date.now() > buildAsk && was.asked && n === 1 && (k.length < 5 || was.heard < was.from + 3000));
+  if (stray && was.till - Date.now() > 500) { Object.assign(TURN, {said: '', other: [], alone: [], whole: [], full: 0}); turnBar('', 'Listening…'); turnWait(0); return; }
+  if (stray || n > 40 || /^(?:(?:a|an|the|and|or|but|so|i|you|he|she|it|we|they|is|are|was|to|of|in|on|at|for|that|this|like|oh|ah|hey|well|ok|okay|yeah|yes|right) ?)+$/.test(t)) { turnEnd(true); return; }
+  turnEnd();
+  if (was.again || ringing) handleCommand(said, all);
+  else if (!handleCommand(said, all, 'again')) turnAgain(said, 'Sorry, I didn’t get that. Say it again?');
+}
+// He asks for it once more, and you don't have to call him again.
+function turnAgain(said, line) {
+  reply(said, line);
+  clearTimeout(vbT);
+  turnNew(WAITS.begin + 3000, line);
+  TURN.again = true; TURN.bar = line;
+}
+let handsStartedAt = 0, handsFails = 0, bgBlocked = false;
 function wakeHeard() {
-  // He chirps the moment he hears his name, so you know he's listening.
-  const t = Date.now();
-  if (t - ackAt < 2500) return;
-  ackAt = t;
-  armedUntil = t + 8000;
+  // He chirps the moment he hears his name, so you know he's listening. When you say nothing else he answers, even if the
+  // browser never finishes that piece.
+  turnNew(WAITS.call);
+  TURN.call = true;
   chirp();
   musicDuck(true);
-  lvSet('listen', 8000);
-  showBar('', 'Listening…', true);
+  turnBar('', 'Listening…');
+}
+// You called, and now you're waiting for him.
+function turnYes() {
+  if (rec) rec.told = rec.woke;
+  if (lvDayHello()) return;
+  // With a question of his still open, the microphone mustn't hear a "yes" from him.
+  const y = Date.now() < ASK.offer ? "I'm here!" : pick(['Yes?', 'Yes?', "I'm here!", 'Mm-hm?']);
+  turnNew(WAITS.begin, y); turnBar('', y); speak(y);
+}
+// What you're saying right now, from after his name.
+function liveWords(r, all) {
+  let s = '';
+  for (let j = all.length - 1; j >= 0 && !all[j].isFinal; j--) {
+    const x = all[j][0].transcript.trim();
+    s = `${j === r.woke ? x.split(/\s+/).slice(r.name).join(' ') : x} ${s}`;
+  }
+  return s.trim();
 }
 function startHands() {
   clearTimeout(restartT);
@@ -6932,46 +7193,63 @@ function startHands() {
   r.lang = recLang(); r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
   earSet(r);
   handsStartedAt = Date.now();
+  // The piece that began while he was talking, the one with his name in it, the one he has answered, and the one that came in last.
+  r.over = r.woke = r.told = r.seen = -1;
+  r.name = r.nameAt = 0;
   r.onresult = e => {
+    let cut = false;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const res = e.results[i];
-      if (heardStay(res[0].transcript) || heardHush(res[0].transcript)) continue;
+      if (heardStay(res[0].transcript) || heardHush(res[0].transcript)) { cut = true; continue; }
       const talking = 'speechSynthesis' in window && speechSynthesis.speaking, busy = talking || Date.now() < lastSpoke + 700;
-      if (talking) r.over = i;
+      // His words reach the browser a little late, so a piece that turns up just after he's done can still be him, and most of
+      // all one that comes out of nowhere.
+      if (talking || (r.seen !== i && (busy || (res.isFinal && Date.now() < lastSpoke + 1500)))) r.over = i;
+      r.seen = i;
       const over = r.over === i, call = (busy || over) && !ringing ? overRe() : null;
       if (!res.isFinal) {
-        const said = normalize(res[0].transcript);
+        const said = normalize(res[0].transcript), name = ringing ? null : busy || over ? call && said.match(call) : said.match(wakeRe());
         // Call him, and he stops talking to listen.
-        if (!ringing && (busy || over ? call && call.test(said) : wakeRe().test(said))) { if (talking) hush(); wakeHeard(); }
+        if (name) {
+          if (talking) hush();
+          if (r.woke !== i) { r.woke = i; wakeHeard(); }
+          r.name = said.split(' ').length - name[1].split(' ').filter(Boolean).length;
+          r.nameAt = Date.now();
+        } else if (r.woke === i && Date.now() > r.nameAt + 900) r.woke = r.told = -1;
         continue;
       }
-      r.over = -1;
+      const named = r.woke === i && Date.now() < r.nameAt + 900 ? r.name : 0, chirped = r.woke === i && Date.now() < r.nameAt + 4000, told = r.told === i, waiting = inTurn(), more = Array.from(e.results).slice(i + 1).some(x => x[0].transcript.trim());
+      r.over = r.woke = r.told = r.seen = -1;
       handsFails = 0;
       const alts = alternatives(res);
-      if (!alts.length) continue;
+      if (!alts.length) { if (waiting) turnHeard([], more); continue; }
       if (ringing && alts.some(a => /\b(stop|off|dismiss|enough|okay|ok|awake)\b/.test(normalize(a)))) { handleCommand('stop'); continue; }
       const called = call && alts.some(a => call.test(normalize(a)));
-      if (busy && !called) continue;
+      if (busy && !called && !waiting) continue;
       const wake = called ? call : wakeRe();
-      const cmds = alts.map(a => { const m = normalize(a).match(wake); return m && afterWake(a, m[1].trim()); }).filter(c => c !== null), cmd = cmds[0];
-      if (over && !called && ownVoice(cmds.length ? cmd || alts[0] : alts[0], cmds.length > 0)) continue;
+      let cmds = alts.map(a => { const m = normalize(a).match(wake); return m && afterWake(a, m[1].trim()); }).filter(c => c !== null);
+      const sure = cmds.length > 0;
+      if (over && !called && (sure || !waiting) && ownVoice(sure ? cmds[0] || alts[0] : alts[0], sure)) continue;
+      // He heard his name in it before, even if the last version says "Lonnie's".
+      if (!sure && named) cmds = alts.map(a => a.split(/\s+/).slice(named).join(' '));
       if (cmds.length) {
+        // The end of a call he has answered already. What you said after it comes along.
+        if (told && waiting) { if (cmds[0]) turnHeard(cmds, more, over); continue; }
         if (talking) hush();
-        if (Date.now() - ackAt > 2500) { chirp(); musicDuck(true); }
-        ackAt = 0;
-        if (cmd) { armedUntil = 0; handleCommand(cmd, cmds.slice(1)); }
-        else {
-          armedUntil = Date.now() + 8000;
-          lvSet('listen', 8000);
-          if (!lvDayHello()) { const y = pick(['Yes?', 'Yes?', "I'm here!", 'Mm-hm?']); showBar('', y, true); speak(y); }
-        }
-      } else if (Date.now() < armedUntil) {
-        armedUntil = 0;
-        handleCommand(alts[0], alts.slice(1));
-      } else if (Date.now() < ASK.offer && [YES, NO, LOOKIT].some(re => re.test(normalize(alts[0])))) handleCommand(alts[0]);
+        if (!chirped) { chirp(); musicDuck(true); }
+        turnNew(WAITS.begin);
+        // You can cut him off, and then the end of his own sentence comes in after his name.
+        TURN.unsure = !sure || (over && !!cmds[0] && ownVoice(cmds[0], true));
+        if (cmds[0]) turnHeard(cmds, more);
+        // You're already going on, so no "Yes?" on top of that.
+        else if (more) turnBar('', 'Listening…');
+        else turnYes();
+      } else if (waiting) turnHeard(alts, more, over);
+      else if (Date.now() < ASK.offer && [YES, NO, LOOKIT].some(re => re.test(normalize(alts[0])))) handleCommand(alts[0]);
       else if (PC.typing && Date.now() - PC.typing < 90000) pcDictate(alts[0]);
       else if (S.pc.on) { const short = alts.find(a => pcWould(politely(normalize(a)))); if (short) handleCommand(short); }
     }
+    if (!cut && !ringing && inTurn()) turnLive(liveWords(r, e.results), r.over >= 0);
   };
   r.onerror = e => {
     if (earFault(r, e.error)) { r.soon = e.error === 'phrases-not-supported'; return; }
@@ -6985,11 +7263,14 @@ function startHands() {
   r.onend = () => {
     if (rec === r) { rec = null; recMode = null; }
     updateMic();
+    // The browser stops for a moment now and then. In the middle of your sentence he keeps what he has and starts again at once.
+    const midway = inTurn();
+    if (midway && TURN.live) turnAdd([TURN.live]);
     if (!S.handsFree || bgBlocked) return;
     // Quick failures back off; a normal pause restarts right away, even with the clock in the background.
     if (Date.now() - handsStartedAt < 2000 && !r.soon && !(earLocal() && !r.processLocally)) handsFails++; else handsFails = 0;
     const wait = handsFails ? Math.min(30000, 500 * 2 ** handsFails) : 0;
-    if (!wait && document.visibilityState !== 'visible') startHands();
+    if (!wait && (midway || document.visibilityState !== 'visible')) startHands();
     else restartT = setTimeout(startHands, wait || 300);
   };
   try { r.start(); }
